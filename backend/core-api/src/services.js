@@ -96,7 +96,37 @@ function createServices({ store, now = () => new Date() }) {
     return (await store.updateServerStats(String(id), st)) ? { data: {} } : { error: 'not_found' };
   }
 
-  return { bootstrap, redeem, codesHistory, wallet, security, sessions, revokeSession, revokeOthers, history, characters, updateServerStats, maskIp };
+  /**
+   * Пополнение 4Coin с сайта: POST /v1/internal/payments/credit (общий секрет). Сайт вызывает его ПОСЛЕ проверки подписи
+   * вебхука платёжки и успешного статуса платежа. 4Coin — баланс аккаунта (accounts.redbucks), общий для всех персонажей.
+   * Идемпотентно по (provider, paymentId): повтор с теми же данными — 200 и duplicate: true; с другими (логин или сумма) — 409.
+   */
+  const PROVIDER_RE = /^[a-z0-9_-]{2,24}$/;
+  const PAYMENT_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+  async function creditPayment(body) {
+    const provider = String(body.provider || '').toLowerCase();
+    const paymentId = String(body.paymentId == null ? '' : body.paymentId);
+    const coins = Number(body.coins);
+    if (!PROVIDER_RE.test(provider) || !PAYMENT_ID_RE.test(paymentId)) return { error: 'bad_request' };
+    if (!Number.isInteger(coins) || coins < 1 || coins > 10000000) return { error: 'bad_request' };
+    let money = null;
+    if (body.money != null && body.money !== '') { money = Number(body.money); if (!Number.isFinite(money) || money < 0 || money > 1e9) return { error: 'bad_request' }; money = Math.round(money * 100) / 100; }
+    const currency = body.currency ? String(body.currency).toUpperCase() : null;
+    if (currency && !/^[A-Z]{3}$/.test(currency)) return { error: 'bad_request' };
+    const raw = String(body.login || '').trim();
+    if (!raw || raw.length > 50) return { error: 'bad_request' };
+    // логин аккаунта (не почта): точное совпадение или без учёта регистра, как вход в игре
+    let account = await store.getAccount(raw);
+    if (!account) { const a = await store.findAccount(raw); if (a && a.login.toLowerCase() === raw.toLowerCase()) account = a; }
+    if (!account) return { error: 'not_found', message: 'Аккаунт не найден.' };
+    const title = money != null ? `${money} ${currency || 'RUB'}` : '';
+    const r = await store.creditPayment({ provider, paymentId, login: account.login, coins, money, currency, title, now: now() });
+    const p = r.payment;
+    if (r.duplicate && (p.login !== account.login || p.coins !== coins)) return { error: 'payment_conflict' };
+    return { data: { id: String(p.id), txId: p.txId == null ? null : String(p.txId), login: p.login, coins: p.coins, duplicate: !!r.duplicate } };
+  }
+
+  return { bootstrap, redeem, codesHistory, wallet, security, sessions, revokeSession, revokeOthers, history, characters, updateServerStats, creditPayment, maskIp };
 }
 
 module.exports = { createServices, maskIp };

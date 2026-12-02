@@ -67,6 +67,15 @@ npm start
 ## Как зачисляются 4Coin
 API **не меняет `accounts.redbucks`**: онлайн-игрок хранит баланс в памяти сервера, и запись в БД он перезатёр бы. Промокод кладёт строку в `core_wallet_tx` (`applied_at IS NULL`), игровой сервер раз в 15 секунд применяет её (gamemod, `Core/CoreRewards.cs`): в сети — через `UpdateData.RedBucks`, не в сети — `redbucks += сумма`. До применения баланс в профиле уже показывается с этой суммой. **Без `CoreRewards` в игре промокоды 4Coin в игру не дойдут.**
 
+### Пополнение с сайта
+4Coin — баланс **аккаунта** (`accounts.redbucks`), общий для всех персонажей. Путь платежа:
+1. Платёжка присылает вебхук **сайту**. Сайт проверяет подпись и статус «оплачен» (это зависит от платёжки и делается на сайте), считает, сколько 4Coin положено (курс и бонусы — на сайте).
+2. Сайт вызывает `POST /v1/internal/payments/credit` с заголовком `X-Internal-Token: <CORE_INTERNAL_TOKEN>` и телом `{"provider":"yookassa","paymentId":"…","login":"…","coins":500,"money":500,"currency":"RUB"}`.
+3. API в одной транзакции пишет `core_payments` (UNIQUE `provider + payment_id`) и строку `core_wallet_tx` с `source = 'pay'`. Повтор того же платежа — `200` и `duplicate: true`, второй строки нет; тот же номер с другой суммой или логином — `409 payment_conflict`; нет аккаунта — `404`.
+4. Игра (`Core/CoreRewards.cs`) не позже чем через 15 секунд зачисляет: игрок в сети — баланс обновляется сразу и приходит сообщение в телефон; не в сети — `redbucks += coins`. Пока игра не применила строку, профиль (`/v1/me`, `/v1/account/wallet`) уже показывает баланс с этой суммой.
+
+Таблица — `sql/006_payments.sql` (`npm run migrate`); в моде та же — `database/migrations/053_donate_account_payments.sql`. Права: `GRANT SELECT, INSERT, UPDATE ON ra3_main.core_payments TO 'core_api'@'127.0.0.1'`.
+
 ## Что не из игры
 Серверы, новости, версия клиента и объявление — в `core_*`, сейчас заполняются SQL (`sql/seed.example.sql`), позже — вкладкой «Администрирование». Онлайн обновляет `POST /v1/internal/servers/<id>/stats`.
 История кошелька — только операции через Core API; внутриигровые списания в `mainlogs`. В `accounts` нет подтверждения почты — в «Безопасности» показывается как «нет». 2FA хранится в своих таблицах `core_mfa`, `core_mfa_backup` (`sql/003_mfa.sql`), `security.twoFactor` — включена ли она на самом деле. **Игра 2FA не спрашивает**: вход в игру по-прежнему по паролю из `accounts`.

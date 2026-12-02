@@ -200,3 +200,24 @@ test('внутренний маршрут выключен, пока CORE_INTERN
   boot({ config: { internalToken: 'short' } });
   assert.equal((await call('POST', '/v1/internal/servers/main/stats', { body: { online: 1 }, headers: { 'x-internal-token': 'short' } })).status, 404);
 });
+
+test('пополнение с сайта: 4Coin на аккаунт, повторный вебхук не начисляет второй раз', async () => {
+  const { store } = boot({ config: { internalToken: 's'.repeat(32) } });
+  const url = '/v1/internal/payments/credit';
+  const H = { 'x-internal-token': 's'.repeat(32) };
+  const body = { provider: 'yookassa', paymentId: 'pay-0001', login: 'MARCUS', coins: 500, money: 500, currency: 'rub' };
+  assert.equal((await call('POST', url, { body })).status, 404, 'без секрета маршрута нет');
+  const first = await call('POST', url, { body, headers: H });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.data.login, 'marcus'); assert.equal(first.json.data.coins, 500); assert.equal(first.json.data.duplicate, false);
+  const again = await call('POST', url, { body, headers: H });
+  assert.equal(again.status, 200); assert.equal(again.json.data.duplicate, true); assert.equal(again.json.data.txId, first.json.data.txId);
+  const w = store._content.wallet.filter((x) => x.source === 'pay');
+  assert.equal(w.length, 1, 'одна строка кошелька на платёж'); assert.equal(w[0].amount, 500); assert.equal(w[0].appliedAt, null);
+  assert.equal(await store.pendingCoins('marcus'), 500, 'профиль сразу видит сумму до применения игрой');
+  assert.equal((await call('POST', url, { body: { ...body, coins: 999 }, headers: H })).status, 409, 'тот же платёж с другой суммой');
+  assert.equal((await call('POST', url, { body: { ...body, paymentId: 'pay-2', login: 'nobody' }, headers: H })).status, 404);
+  assert.equal((await call('POST', url, { body: { ...body, paymentId: 'pay-3', login: 'm@x.io' }, headers: H })).status, 404, 'почта вместо логина не принимается');
+  for (const bad of [{ coins: 0 }, { coins: 1.5 }, { coins: -5 }, { provider: 'Bad Provider!' }, { paymentId: '' }, { currency: 'RUBLES' }, { money: -1 }])
+    assert.equal((await call('POST', url, { body: { ...body, paymentId: 'pay-x', ...bad }, headers: H })).status, 400, JSON.stringify(bad));
+});
