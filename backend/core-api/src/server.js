@@ -39,7 +39,7 @@ function createApp({ store, config, now }) {
     promo_not_found: 404, promo_expired: 410, promo_used: 409, promo_limit: 409, busy: 429, bad_request: 400, not_found: 404,
     invalid_mfa_code: 401, rate_limited: 429, mfa_already_enabled: 409, mfa_not_pending: 409, mfa_not_enabled: 409,
     invalid_credentials: 401, password_required: 400, mfa_required: 400, invalid_token: 400, invalid_password: 400,
-    payment_conflict: 409,
+    payment_conflict: 409, payment_not_found: 404, partial_refund: 409,
   };
   const MESSAGES = {
     promo_not_found: 'Такого кода не существует.', promo_expired: 'Срок действия кода истёк.', promo_used: 'Вы уже активировали этот код.', promo_limit: 'Лимит активаций кода исчерпан.', busy: 'Слишком много запросов.', bad_request: 'Некорректный запрос.', not_found: 'Не найдено.',
@@ -48,6 +48,7 @@ function createApp({ store, config, now }) {
     invalid_credentials: 'Неверный пароль.', password_required: 'Введите пароль.', mfa_required: 'Введите код подтверждения.',
     invalid_token: 'Ссылка недействительна или устарела. Запросите новую.', invalid_password: 'Пароль не подходит под правила.',
     payment_conflict: 'Платёж с этим номером уже зачислен с другими данными.',
+    payment_not_found: 'Такой платёж не зачислялся.', partial_refund: 'Сумма возврата не равна сумме платежа: частичный возврат разбирается вручную.',
   };
   const result = (res, r) => (r.error ? apiError(res, STATUS[r.error] || 400, r.error, r.message || MESSAGES[r.error] || 'Ошибка.') : send(res, 200, { data: r.data }));
   const internalOk = (req) => {
@@ -238,6 +239,12 @@ function createApp({ store, config, now }) {
       if (!internalOk(req)) return apiError(res, 404, 'not_found', MESSAGES.not_found);
       const body = parseBody(req, await readBody(req)); if (!body) return apiError(res, 400, 'bad_request', MESSAGES.bad_request);
       return result(res, await svc.creditPayment(body));
+    }
+    // сайт после проверки вебхука возврата/чарджбэка: отменить или списать 4Coin этого платежа (идемпотентно)
+    if (path === '/v1/internal/payments/refund' && method === 'POST') {
+      if (!internalOk(req)) return apiError(res, 404, 'not_found', MESSAGES.not_found);
+      const body = parseBody(req, await readBody(req)); if (!body) return apiError(res, 400, 'bad_request', MESSAGES.bad_request);
+      return result(res, await svc.refundPayment(body));
     }
     const m = /^\/v1\/internal\/servers\/([A-Za-z0-9_-]{1,40})\/stats$/.exec(path);
     if (m && method === 'POST') {

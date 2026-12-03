@@ -221,3 +221,69 @@ test('пополнение с сайта: 4Coin на аккаунт, повто�
   for (const bad of [{ coins: 0 }, { coins: 1.5 }, { coins: -5 }, { provider: 'Bad Provider!' }, { paymentId: '' }, { currency: 'RUBLES' }, { money: -1 }])
     assert.equal((await call('POST', url, { body: { ...body, paymentId: 'pay-x', ...bad }, headers: H })).status, 400, JSON.stringify(bad));
 });
+
+const SECRET = { 'x-internal-token': 's'.repeat(32) };
+const credit = (body) => call('POST', '/v1/internal/payments/credit', { body: { provider: 'yookassa', login: 'marcus', coins: 500, money: 500, currency: 'RUB', ...body }, headers: SECRET });
+const refund = (body, headers = SECRET) => call('POST', '/v1/internal/payments/refund', { body: { provider: 'yookassa', ...body }, headers });
+
+test('пополнение: сумма только числом — true, массив, hex и экспонента не принимаются', async () => {
+  const { store } = boot({ config: { internalToken: 's'.repeat(32) } });
+  for (const coins of [true, [500], '0x1F4', '5e2', ' 500', '500abc', null, {}, 10000001])
+    assert.equal((await credit({ paymentId: 'p-bad', coins })).status, 400, JSON.stringify(coins));
+  for (const money of [true, [1], '0x10', 'abc']) assert.equal((await credit({ paymentId: 'p-bad', money })).status, 400, JSON.stringify(money));
+  assert.equal(store._content.wallet.length, 0);
+  assert.equal((await credit({ paymentId: 'p-str', coins: '500', money: '499.90' })).status, 200, 'строки из формы годятся');
+  assert.equal(store._content.payments[0].money, 499.9);
+});
+
+test('пополнение: два одновременных вебхука одного платежа — одна строка кошелька', async () => {
+  const { store } = boot({ config: { internalToken: 's'.repeat(32) } });
+  const r = await Promise.all([credit({ paymentId: 'p-par' }), credit({ paymentId: 'p-par' }), credit({ paymentId: 'p-par' })]);
+  assert.deepEqual(r.map((x) => x.status), [200, 200, 200]);
+  assert.equal(r.filter((x) => x.json.data.duplicate === false).length, 1);
+  assert.equal(store._content.wallet.length, 1);
+});
+
+test('возврат: до применения игрой — зачисление отменяется, баланс прежний; повтор ничего не меняет', async () => {
+  const { store } = boot({ config: { internalToken: 's'.repeat(32) } });
+  await credit({ paymentId: 'r-1' });
+  assert.equal(await store.pendingCoins('marcus'), 500);
+  assert.equal((await refund({ paymentId: 'r-1' }, {})).status, 404, 'без секрета маршрута нет');
+  const first = await refund({ paymentId: 'r-1' });
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.json.data, { id: first.json.data.id, login: 'marcus', coins: 500, duplicate: false, cancelledBeforeCredit: true });
+  assert.equal(await store.pendingCoins('marcus'), 0, 'игре применять нечего');
+  assert.deepEqual(store._content.wallet.map((w) => [w.amount, w.source, !!w.appliedAt]), [[500, 'pay', true], [-500, 'refund', true]]);
+  const again = await refund({ paymentId: 'r-1' });
+  assert.equal(again.status, 200); assert.equal(again.json.data.duplicate, true);
+  assert.equal(store._content.wallet.length, 2);
+});
+
+test('возврат: после применения игрой — одна строка списания, баланс в профиле с учётом долга', async () => {
+  const { store } = boot({ config: { internalToken: 's'.repeat(32) } });
+  const c = await credit({ paymentId: 'r-2' });
+  const acc = await store.getAccount('marcus');
+  acc.redbucks += 500; await store.markApplied(c.json.data.txId, NOW); // игра зачислила
+  acc.redbucks -= 1400;                                                // и игрок потратил: осталось 100
+  const r = await refund({ paymentId: 'r-2', money: 500 });
+  assert.equal(r.status, 200); assert.equal(r.json.data.cancelledBeforeCredit, false);
+  await refund({ paymentId: 'r-2' });
+  const rows = store._content.wallet.filter((w) => w.source === 'refund');
+  assert.equal(rows.length, 1); assert.equal(rows[0].amount, -500); assert.equal(rows[0].appliedAt, null, 'спишет игра');
+  const t = await login('marcus', 'Secret-1');
+  assert.equal((await call('GET', '/v1/account/wallet', { token: t.access_token })).json.data.balance, -400);
+  assert.equal((await call('GET', '/v1/me', { token: t.access_token })).json.data.balance4c, -400);
+});
+
+test('возврат: неизвестный платёж, чужой провайдер, частичная сумма, мусор', async () => {
+  const { store } = boot({ config: { internalToken: 's'.repeat(32) } });
+  await credit({ paymentId: 'r-3' });
+  const no = await refund({ paymentId: 'nope' });
+  assert.equal(no.status, 404); assert.equal(no.json.error, 'payment_not_found');
+  assert.equal((await refund({ paymentId: 'r-3', provider: 'unitpay' })).status, 404);
+  const part = await refund({ paymentId: 'r-3', money: 100 });
+  assert.equal(part.status, 409); assert.equal(part.json.error, 'partial_refund');
+  for (const bad of [{ paymentId: '' }, { paymentId: 'r-3', provider: 'Bad Provider!' }, { paymentId: 'r-3', money: -1 }])
+    assert.equal((await refund(bad)).status, 400, JSON.stringify(bad));
+  assert.equal(await store.pendingCoins('marcus'), 500, 'ничего не списано');
+});

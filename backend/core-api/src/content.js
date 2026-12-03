@@ -19,6 +19,7 @@ const news = (r) => ({
   date: typeof r.published_at === 'string' ? r.published_at.slice(0, 10) : toIso(r.published_at || r.date).slice(0, 10), cover: r.cover || '', url: r.url || '',
 });
 const tx = (r) => ({ id: String(r.id), at: toIso(r.at), title: r.title, amount: Number(r.amount) || 0 });
+const refundTitle = (p) => (p.money != null ? `Возврат платежа: ${p.money} ${p.currency || 'RUB'}` : 'Возврат платежа').slice(0, 120);
 
 // ---------------------------------------------------------------- память
 function createMemoryContent(seed = {}) {
@@ -60,7 +61,8 @@ function createMemoryContent(seed = {}) {
         return { id: String(r.id), code: r.code, title: p ? p.title : r.code, at: toIso(r.at), reward: { kind: 'coins', amount: p ? p.amount : 0 } };
       });
     },
-    async pendingCoins(login) { return wallet.filter((w) => w.login === login && !w.appliedAt && w.amount > 0).reduce((s, w) => s + w.amount, 0); },
+    // ещё не применённое игрой: зачисления и списания по возврату платежа (amount < 0)
+    async pendingCoins(login) { return wallet.filter((w) => w.login === login && !w.appliedAt && w.amount !== 0).reduce((s, w) => s + w.amount, 0); },
     async listWallet(login, limit) { return wallet.filter((w) => w.login === login).sort((a, b) => b.at - a.at).slice(0, limit).map(tx); },
     async markApplied(id, now) { const w = wallet.find((x) => x.id === Number(id)); if (w) w.appliedAt = now; },
 
@@ -73,6 +75,21 @@ function createMemoryContent(seed = {}) {
       const p = { id: seq++, provider, paymentId, login, coins, money, currency, txId: row.id, at: now };
       payments.push(p);
       return { ok: true, duplicate: false, payment: { ...p } };
+    },
+
+    /** Полный возврат платежа: не применённое игрой зачисление отменяется, применённое — списывается строкой с минусом. */
+    async refundPayment({ provider, paymentId, money, now }) {
+      const p = payments.find((x) => x.provider === provider && x.paymentId === paymentId);
+      if (!p) return { ok: false, error: 'payment_not_found' };
+      if (p.refundedAt) return { ok: true, duplicate: true, cancelled: false, payment: { ...p } };
+      if (money != null && p.money != null && money !== p.money) return { ok: false, error: 'partial_refund' };
+      const credit = wallet.find((w) => w.id === p.txId);
+      const cancelled = !!credit && !credit.appliedAt;
+      if (cancelled) credit.appliedAt = now;
+      const row = { id: seq++, login: p.login, at: now, title: refundTitle(p), amount: -p.coins, source: 'refund', ref: `${provider}:${paymentId}`.slice(0, 48), appliedAt: cancelled ? now : null };
+      wallet.push(row);
+      p.refundedAt = now; p.refundTxId = row.id;
+      return { ok: true, duplicate: false, cancelled, payment: { ...p } };
     },
 
     async addLoginEvent(e) { events.push({ id: seq++, ...e }); },
@@ -161,8 +178,39 @@ function createMysqlContent(pool) {
       } finally { conn.release(); }
     },
 
+    /**
+     * Полный возврат платежа (sql/007_payment_refunds.sql). Строка core_payments блокируется (FOR UPDATE): повторный вебхук
+     * возврата ничего не списывает. Если игра ещё не применила зачисление — оно отменяется тем же условным UPDATE applied_at,
+     * которым пользуется игра (или она, или мы); если уже применила — пишется строка с минусом, её спишет Core/CoreRewards.cs.
+     */
+    async refundPayment({ provider, paymentId, money, now }) {
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.execute('SELECT id, login, coins, money, currency, tx_id, refunded_at FROM core_payments WHERE provider = ? AND payment_id = ? FOR UPDATE', [provider, paymentId]);
+        const r = rows[0];
+        if (!r) { await conn.rollback(); return { ok: false, error: 'payment_not_found' }; }
+        const payment = { id: Number(r.id), provider, paymentId, login: r.login, coins: Number(r.coins), money: r.money == null ? null : Number(r.money), currency: r.currency };
+        if (r.refunded_at) { await conn.rollback(); return { ok: true, duplicate: true, cancelled: false, payment }; }
+        if (money != null && payment.money != null && money !== payment.money) { await conn.rollback(); return { ok: false, error: 'partial_refund' }; }
+        let cancelled = false;
+        if (r.tx_id != null) {
+          const [u] = await conn.execute('UPDATE core_wallet_tx SET applied_at = ? WHERE id = ? AND applied_at IS NULL', [now, r.tx_id]);
+          cancelled = u.affectedRows === 1;
+        }
+        const [ins] = await conn.execute('INSERT INTO core_wallet_tx (login, at, title, amount, source, ref, applied_at) VALUES (?,?,?,?,?,?,?)',
+          [payment.login, now, refundTitle(payment), -payment.coins, 'refund', `${provider}:${paymentId}`.slice(0, 48), cancelled ? now : null]);
+        await conn.execute('UPDATE core_payments SET refunded_at = ?, refund_tx_id = ? WHERE id = ?', [now, ins.insertId, payment.id]);
+        await conn.commit();
+        return { ok: true, duplicate: false, cancelled, payment };
+      } catch (e) {
+        try { await conn.rollback(); } catch (_) { /* соединение уже закрыто */ }
+        throw e;
+      } finally { conn.release(); }
+    },
+
     async pendingCoins(login) {
-      const rows = await q('SELECT COALESCE(SUM(amount), 0) AS s FROM core_wallet_tx WHERE login = ? AND applied_at IS NULL AND amount > 0', [login]);
+      const rows = await q('SELECT COALESCE(SUM(amount), 0) AS s FROM core_wallet_tx WHERE login = ? AND applied_at IS NULL', [login]);
       return Number(rows[0].s) || 0;
     },
     async listWallet(login, limit) {

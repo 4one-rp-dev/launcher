@@ -65,16 +65,24 @@ npm start
 Короткий гайд (подключение, правка данных) — **`DEV_GUIDE.md`**. Подключение сайта — **`INTEGRATION.md`**.
 
 ## Как зачисляются 4Coin
-API **не меняет `accounts.redbucks`**: онлайн-игрок хранит баланс в памяти сервера, и запись в БД он перезатёр бы. Промокод кладёт строку в `core_wallet_tx` (`applied_at IS NULL`), игровой сервер раз в 15 секунд применяет её (gamemod, `Core/CoreRewards.cs`): в сети — через `UpdateData.RedBucks`, не в сети — `redbucks += сумма`. До применения баланс в профиле уже показывается с этой суммой. **Без `CoreRewards` в игре промокоды 4Coin в игру не дойдут.**
+API **не меняет `accounts.redbucks`**: онлайн-игрок хранит баланс в памяти сервера, и запись в БД он перезатёр бы. Промокод кладёт строку в `core_wallet_tx` (`applied_at IS NULL`), игровой сервер раз в 15 секунд применяет её (gamemod, `Core/CoreRewards.cs`): одним запросом `redbucks += сумма` вместе с отметкой строки (игроку в сети тем же шагом обновляется баланс в памяти). До применения баланс в профиле уже показывается с этой суммой. **Без `CoreRewards` в игре промокоды 4Coin в игру не дойдут.**
 
 ### Пополнение с сайта
 4Coin — баланс **аккаунта** (`accounts.redbucks`), общий для всех персонажей. Путь платежа:
 1. Платёжка присылает вебхук **сайту**. Сайт проверяет подпись и статус «оплачен» (это зависит от платёжки и делается на сайте), считает, сколько 4Coin положено (курс и бонусы — на сайте).
 2. Сайт вызывает `POST /v1/internal/payments/credit` с заголовком `X-Internal-Token: <CORE_INTERNAL_TOKEN>` и телом `{"provider":"yookassa","paymentId":"…","login":"…","coins":500,"money":500,"currency":"RUB"}`.
 3. API в одной транзакции пишет `core_payments` (UNIQUE `provider + payment_id`) и строку `core_wallet_tx` с `source = 'pay'`. Повтор того же платежа — `200` и `duplicate: true`, второй строки нет; тот же номер с другой суммой или логином — `409 payment_conflict`; нет аккаунта — `404`.
-4. Игра (`Core/CoreRewards.cs`) не позже чем через 15 секунд зачисляет: игрок в сети — баланс обновляется сразу и приходит сообщение в телефон; не в сети — `redbucks += coins`. Пока игра не применила строку, профиль (`/v1/me`, `/v1/account/wallet`) уже показывает баланс с этой суммой.
+4. Игра (`Core/CoreRewards.cs`) не позже чем через 15 секунд зачисляет `redbucks += coins` одним запросом вместе с отметкой строки; игроку в сети сразу обновляется баланс и приходит сообщение в телефон. Пока игра не применила строку, профиль (`/v1/me`, `/v1/account/wallet`) уже показывает баланс с этой суммой.
 
-Таблица — `sql/006_payments.sql` (`npm run migrate`); в моде та же — `database/migrations/053_donate_account_payments.sql`. Права: `GRANT SELECT, INSERT, UPDATE ON ra3_main.core_payments TO 'core_api'@'127.0.0.1'`.
+### Возврат платежа
+Сайт после проверки вебхука возврата (или чарджбэка) вызывает `POST /v1/internal/payments/refund` с тем же `X-Internal-Token` и телом `{"provider":"yookassa","paymentId":"…","money":500}` (`money` необязательна).
+- Зачисление ещё не применено игрой — оно отменяется, 4Coin игрок не получает.
+- Уже применено — в кошельке появляется строка с минусом (`source = 'refund'`), игра списывает 4Coin. Если они уже потрачены, баланс уходит в минус и покупки за 4Coin недоступны, пока долг не погашен.
+- Повтор — `200` и `duplicate: true`; незачисленный платёж — `404 payment_not_found`; сумма не равна сумме платежа — `409 partial_refund` (частичный возврат разбирается вручную).
+
+Сайт обязан перед `credit` проверять статус платежа у провайдера: если возврат пришёл раньше зачисления, API ответит `404`, и повторять `credit` после этого нельзя.
+
+Таблица — `sql/006_payments.sql` (`npm run migrate`); в моде та же — `database/migrations/053_donate_account_payments.sql`. Возвраты — `sql/007_payment_refunds.sql` (в моде `database/migrations/080_donate_payment_refunds.sql`). Права: `GRANT SELECT, INSERT, UPDATE ON ra3_main.core_payments TO 'core_api'@'127.0.0.1'` и `GRANT UPDATE (applied_at) ON ra3_main.core_wallet_tx TO 'core_api'@'127.0.0.1'`.
 
 ## Что не из игры
 Серверы, новости, версия клиента и объявление — в `core_*`, сейчас заполняются SQL (`sql/seed.example.sql`), позже — вкладкой «Администрирование». Онлайн обновляет `POST /v1/internal/servers/<id>/stats`.

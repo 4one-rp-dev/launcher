@@ -103,14 +103,23 @@ function createServices({ store, now = () => new Date() }) {
    */
   const PROVIDER_RE = /^[a-z0-9_-]{2,24}$/;
   const PAYMENT_ID_RE = /^[A-Za-z0-9._:-]{1,64}$/;
+  // число из JSON или строка из формы: true, [5], "0x10" и "1e3" за сумму не принимаются
+  const num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && /^\d{1,10}(\.\d{1,6})?$/.test(v) ? Number(v) : NaN);
+  function parseMoney(v) {
+    if (v == null || v === '') return { money: null };
+    const money = num(v);
+    if (!Number.isFinite(money) || money < 0 || money > 1e9) return { bad: true };
+    return { money: Math.round(money * 100) / 100 };
+  }
+
   async function creditPayment(body) {
     const provider = String(body.provider || '').toLowerCase();
     const paymentId = String(body.paymentId == null ? '' : body.paymentId);
-    const coins = Number(body.coins);
+    const coins = num(body.coins);
     if (!PROVIDER_RE.test(provider) || !PAYMENT_ID_RE.test(paymentId)) return { error: 'bad_request' };
     if (!Number.isInteger(coins) || coins < 1 || coins > 10000000) return { error: 'bad_request' };
-    let money = null;
-    if (body.money != null && body.money !== '') { money = Number(body.money); if (!Number.isFinite(money) || money < 0 || money > 1e9) return { error: 'bad_request' }; money = Math.round(money * 100) / 100; }
+    const { money, bad } = parseMoney(body.money);
+    if (bad) return { error: 'bad_request' };
     const currency = body.currency ? String(body.currency).toUpperCase() : null;
     if (currency && !/^[A-Z]{3}$/.test(currency)) return { error: 'bad_request' };
     const raw = String(body.login || '').trim();
@@ -126,7 +135,24 @@ function createServices({ store, now = () => new Date() }) {
     return { data: { id: String(p.id), txId: p.txId == null ? null : String(p.txId), login: p.login, coins: p.coins, duplicate: !!r.duplicate } };
   }
 
-  return { bootstrap, redeem, codesHistory, wallet, security, sessions, revokeSession, revokeOthers, history, characters, updateServerStats, creditPayment, maskIp };
+  /**
+   * Возврат платежа: POST /v1/internal/payments/refund (общий секрет). Сайт вызывает его после проверки вебхука возврата
+   * или чарджбэка. Только полный возврат: если money передана и отличается от суммы платежа — 409 partial_refund (разбирать вручную).
+   * Повтор — 200 и duplicate: true. Платёж, который не зачислялся, — 404 payment_not_found.
+   */
+  async function refundPayment(body) {
+    const provider = String(body.provider || '').toLowerCase();
+    const paymentId = String(body.paymentId == null ? '' : body.paymentId);
+    if (!PROVIDER_RE.test(provider) || !PAYMENT_ID_RE.test(paymentId)) return { error: 'bad_request' };
+    const { money, bad } = parseMoney(body.money);
+    if (bad) return { error: 'bad_request' };
+    const r = await store.refundPayment({ provider, paymentId, money, now: now() });
+    if (!r.ok) return { error: r.error };
+    const p = r.payment;
+    return { data: { id: String(p.id), login: p.login, coins: p.coins, duplicate: !!r.duplicate, cancelledBeforeCredit: !!r.cancelled } };
+  }
+
+  return { bootstrap, redeem, codesHistory, wallet, security, sessions, revokeSession, revokeOthers, history, characters, updateServerStats, creditPayment, refundPayment, maskIp };
 }
 
 module.exports = { createServices, maskIp };
