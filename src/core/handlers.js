@@ -79,6 +79,8 @@ function createHandlers(s) {
 
     'servers:select': async (id) => {
       if (!str(id, 80)) return fail('bad_request');
+      const game = s.game?.getState?.();
+      if (game?.platform === 'ragemp' && ['checking', 'launching', 'connecting'].includes(game.phase)) return fail('busy');
       return s.data.selectServer(id);
     },
 
@@ -94,7 +96,10 @@ function createHandlers(s) {
     'game:setPath': async (p) => (str(p, 1024) ? s.game.setPath(p) : fail('bad_request')),
     'game:install': async () => s.game.install(),
     'game:verify': async () => s.game.verify(),
-    'game:play': async () => s.game.play(),
+    'game:play': async (id) => {
+      if (id !== undefined && !str(id, 80)) return fail('bad_request');
+      return id === undefined ? s.game.play() : s.game.play(id);
+    },
     'game:cancel': async () => s.game.cancel(),
     'game:uninstall': async () => s.game.uninstall(),
 

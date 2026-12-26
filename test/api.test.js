@@ -65,3 +65,30 @@ test('backend.fromCore: профиль Core API -> профиль лаунчер
   assert.strictEqual(g.role, 'Игрок'); assert.strictEqual(g.roleInfo.alvl, 0); assert.deepStrictEqual(g.permissions, []); assert.strictEqual(g.gameName, '');
   assert.strictEqual(b.fromCore(null).role, 'Игрок');
 });
+
+test('Core: таймаут действует и после получения заголовков', async () => {
+  const client = createCoreApi({ url: 'https://core.test', timeoutMs: 20, fetch: async (_url, { signal }) => ({
+    ok: true, status: 200, json: () => new Promise((resolve, reject) => {
+      const late = setTimeout(() => resolve({ late: true }), 100);
+      signal.addEventListener('abort', () => {
+        clearTimeout(late);
+        reject(Object.assign(new Error('timeout'), { name: 'AbortError' }));
+      });
+    }),
+  }) });
+  const r = await client.get('/v1/bootstrap', { auth: false });
+  assert.equal(r.code, 'timeout');
+});
+
+test('Core: испорченный JSON не означает успешный ответ, 204 допускает пустое тело', async () => {
+  assert.equal((await api(async () => resp(200)).get('/v1/me')).code, 'network_error');
+  assert.equal((await api(async () => resp(204)).post('/v1/logout')).ok, true);
+});
+
+test('Core: отдельные пустые записи не ломают весь каталог', async () => {
+  const malformed = { servers: [null, 0, {}, { id: 'valid', name: 'Test', address: 'game.test:22005' }],
+    news: [null, {}, { id: 1, title: 'Test' }] };
+  const r = await createBackend(api(async () => resp(200, malformed))).bootstrap();
+  assert.deepEqual(r.data.servers.map(s => s.id), ['valid']);
+  assert.deepEqual(r.data.news.map(n => n.id), ['1']);
+});

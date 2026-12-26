@@ -345,3 +345,44 @@ test('GTA V Enhanced в Steam и ручной выбор Legacy, без треб
   assert.equal(manual.versionMismatch, false);
   assert.equal((await detectGta({ ...o, rage: false, manualPath: 'E:\\GTA' })).best.versionMismatch, true);
 });
+
+test('RAGE: при смене сервера между выводом карточки и кликом не запускается другой сервер', async () => {
+  const x = fixture();
+  const r = await x.ipc['game:play'](lite.id);
+  assert.equal(r.code, 'server_offline');
+  assert.equal(x.launched.length, 0);
+  assert.equal((await x.ipc['game:play'](production.id)).ok, true);
+});
+
+test('RAGE: нельзя менять адрес во время запуска процесса', async () => {
+  let finish;
+  const x = fixture({ client: { launch: () => new Promise(resolve => { finish = resolve; }) } });
+  let selected = production.id;
+  const ipc = createHandlers({ game: x.game, data: { selectServer: id => { selected = id; return { ok: true }; } } });
+  const play = x.game.play();
+  await new Promise(setImmediate);
+  assert.equal(x.game.getState().phase, 'launching');
+  const r = await ipc['servers:select'](lite.id);
+  finish(true);
+  await play;
+  assert.equal(r.code, 'busy');
+  assert.equal(selected, production.id);
+});
+
+test('RAGE: отказ tasklist во время подключения не сбрасывает ожидание запуска', async () => {
+  let error = false;
+  const x = fixture({ client: { processes: async () => {
+    if (error) throw Error('tasklist');
+    return {};
+  } } });
+  await x.game.play();
+  error = true;
+  assert.equal((await x.game.refresh()).code, 'rage_process');
+  error = false;
+  await x.game.refresh();
+  x.t += 16000;
+  await x.game.refresh();
+  assert.equal(x.game.getState().error?.code, 'rage_launch');
+  await x.game.play();
+  assert.equal(x.launched[1][1], true);
+});

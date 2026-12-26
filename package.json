@@ -1,7 +1,7 @@
 {
   "name": "4one-launcher",
   "productName": "4ONE Launcher",
-  "version": "1.1.1-cbt.3",
+  "version": "1.1.1-cbt.4",
   "description": "Лаунчер 4ONE RP: вход по коду с сайта, установка клиента, запуск GTA V",
   "author": "4ONE RP",
   "license": "UNLICENSED",
@@ -16,8 +16,8 @@
     "test": "node --test test/*.test.js",
     "shots": "node tools/shots.js",
     "icons": "node tools/make-icons.js",
-    "dist": "electron-builder --win nsis",
-    "dist:dir": "electron-builder --win --dir",
+    "dist": "electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --win --x64 --dir",
     "release": "node tools/release.js"
   },
   "dependencies": {

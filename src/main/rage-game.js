@@ -13,6 +13,7 @@ function createRageGame(deps) {
   let busy = false;
   let timer;
   let launchedAt = null;
+  let interruptedPhase = null;
   let startedAt = null;
   let missingSince = null;
   let owned = false;
@@ -32,6 +33,7 @@ function createRageGame(deps) {
     try { return await fn(); }
     catch (_) {
       log.warn('rage', 'Ошибка проверки клиента');
+      if (['launching', 'connecting', 'client-open'].includes(state.phase)) interruptedPhase = state.phase;
       return publish('error', fail('rage_process'));
     } finally { busy = false; }
   }
@@ -68,6 +70,11 @@ function createRageGame(deps) {
 
   async function poll(snapshot) {
     const proc = snapshot || await client.processes();
+    if (interruptedPhase) {
+      const previous = interruptedPhase;
+      interruptedPhase = null;
+      if (!proc.gta) publish(previous);
+    }
     if (proc.gta) {
       missingSince = null;
       if (startedAt === null) {
@@ -125,8 +132,10 @@ function createRageGame(deps) {
     return refresh();
   }
 
-  async function play() {
+  async function play(expectedId) {
     const target = rageTarget(data.selected()?.id, now());
+    // После обновления каталога карточка и выбранный в main адрес могут временно разойтись.
+    if (expectedId !== undefined && expectedId !== target?.id) return fail('server_offline');
     const access = () => {
       const a = auth.state();
       if (!a.authed && !a.guest) return fail('invalid_session');
@@ -138,7 +147,7 @@ function createRageGame(deps) {
     };
     const denied = access();
     if (denied) return denied;
-    if (launchedAt !== null || startedAt !== null) {
+    if (launchedAt !== null || startedAt !== null || interruptedPhase) {
       if (state.phase === 'error') return poll();
       return fail(state.running ? 'game_running' : 'busy');
     }
@@ -174,7 +183,7 @@ function createRageGame(deps) {
   return {
     getState, init: () => guard(refresh), refresh: () => guard(refresh),
     detect: () => guard(refresh), verify: () => guard(refresh),
-    play: () => guard(play),
+    play: expectedId => guard(() => play(expectedId)),
     setPath: dir => guard(() => setPath(dir)),
     browse: () => guard(async () => {
       const folder = await dialog.pickFolder();

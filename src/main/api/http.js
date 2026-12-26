@@ -19,14 +19,22 @@ function createHttp(opts) {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), timeoutMs);
     let res;
-    try { res = await doFetch(`${base}${path}`, Object.assign({ signal: ctrl.signal, cache: 'no-store', redirect: 'error' }, init)); }
-    catch (e) {
-      clearTimeout(t);
-      if (log) log.warn('core', `${path}: ${e && e.name === 'AbortError' ? 'timeout' : (e && e.message)}`);
-      return fail(e && e.name === 'AbortError' ? 'timeout' : 'network_error');
-    }
-    clearTimeout(t);
-    let json = null; try { json = await res.json(); } catch (_) { /* пустое тело */ }
+    let json = null;
+    try {
+      res = await doFetch(base + path, { ...init, signal: ctrl.signal, cache: 'no-store', redirect: 'error' });
+      // fetch завершается после заголовков. Таймер ограничивает и чтение тела.
+      if (res.status !== 204 && res.status !== 205) {
+        try { json = await res.json(); }
+        catch (e) {
+          if (ctrl.signal.aborted || e?.name === 'AbortError' || res.ok) throw e;
+          // Не-JSON ошибка прокси обрабатывается по HTTP-статусу ниже.
+        }
+      }
+    } catch (e) {
+      const expired = ctrl.signal.aborted || e?.name === 'AbortError';
+      if (log) log.warn('core', path + (expired ? ' timeout' : ' request failed'));
+      return fail(expired ? 'timeout' : 'network_error');
+    } finally { clearTimeout(t); }
     if (res.ok) return ok(json);
     const code = json && typeof json.error === 'string' ? json.error : '';
     if (log) log.warn('core', `${path}: HTTP ${res.status} ${code}`);

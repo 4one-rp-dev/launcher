@@ -103,7 +103,7 @@ function createBackend(api, log) {
 }
 
 function normalizeServers(list) {
-  const out = (Array.isArray(list) ? list : []).map((s) => ({
+  const out = (Array.isArray(list) ? list : []).filter(s => s && (s.id || s.slug || s.name)).map((s) => ({
     id: String(s.id || s.slug || s.name),
     name: String(s.name || 'Сервер'),
     tag: s.tag || '',
@@ -119,7 +119,7 @@ function normalizeServers(list) {
 }
 
 function normalizeNews(list) {
-  return (Array.isArray(list) ? list : []).map((n) => ({
+  return (Array.isArray(list) ? list : []).filter(n => n && n.id != null).map((n) => ({
     id: String(n.id),
     title: String(n.title || ''),
     excerpt: String(n.excerpt || n.summary || ''),

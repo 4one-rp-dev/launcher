@@ -93,7 +93,7 @@ export function mount(root, ctx) {
           <div class="hero-st"><div class="hs-text" id="hs-text"></div><small class="hs-sub" id="hs-sub" hidden></small>${v.pct != null ? `<div class="pb thick" id="hs-pb" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>` : ''}</div>
         </div>`;
     }
-    const btn = $('.play', foot); btn.disabled = !!v.disabled; btn.classList.toggle('busy', !!v.busy); btn.classList.toggle('idle', !v.disabled && v.action === 'play');
+    const btn = $('.play', foot); btn.disabled = selecting || !!v.disabled; btn.classList.toggle('busy', !!v.busy); btn.classList.toggle('idle', !v.disabled && v.action === 'play');
     btn.innerHTML = (v.busy ? '' : ic(['browse', 'rage'].includes(v.action) ? 'folder' : v.action === 'install' ? 'down2' : 'play')) + esc(v.label);
     $('#hs-text', foot).innerHTML = statusHtml(v);
     // подсказка по фазе — одной строкой под статусом, а не отдельной плашкой над кнопками
@@ -158,12 +158,20 @@ export function mount(root, ctx) {
   }
 
   // ---------- действия ----------
+  let selecting = false;
   async function pick(id) {
-    if (S.data && S.data.selectedServerId === id) return;
-    const prev = S.data.selectedServerId;
-    patch({ data: Object.assign({}, S.data, { selectedServerId: id }) }, 'srv');  // сразу, без ожидания main
-    const r = await call('servers:select', id);
-    if (!r.ok) { patch({ data: Object.assign({}, S.data, { selectedServerId: prev }) }, 'srv'); check(r); }
+    if (selecting || !S.data || S.data.selectedServerId === id) return;
+    selecting = true;
+    renderFoot();
+    try {
+      const result = await call('servers:select', id);
+      if (!check(result)) return;
+      if (!S.data?.servers.some(server => server.id === id)) return ctx.refresh(true);
+      patch({ data: { ...S.data, selectedServerId: id } }, 'srv');
+    } finally {
+      selecting = false;
+      renderFoot();
+    }
   }
   async function copyAddress(address) {
     if (check(await call('app:copyText', address))) toast('ok', t('Адрес скопирован'));
@@ -192,13 +200,17 @@ export function mount(root, ctx) {
   }
   async function onPlay() {
     const v = phaseView(S.game, selectedServer(), S.net);
-    if (v.disabled) return;
+    if (v.disabled || selecting) return;
     if (v.action === 'rage') return browseRage();
     if (v.action === 'browse') {
       const r = await call('game:browse'); if (!check(r)) return;
       if (S.game && S.game.phase === 'no-gta') modal({ title: t('GTA V не найдена'), icon: 'folder', body: t('В выбранной папке нет <b>GTA5.exe</b>. Укажите папку, где установлена GTA V Legacy (Rockstar, Steam или Epic Games).') });
     } else if (v.action === 'install') check(await call('game:install'));
-    else if (v.action === 'play') check(await call('game:play'));
+    else if (v.action === 'play') {
+      const srv = selectedServer();
+      const result = srv?.platform === 'ragemp' ? await call('game:play', srv.id) : await call('game:play');
+      if (!check(result) && result.code === 'server_offline') ctx.refresh(true);
+    }
     else if (v.action === 'retry') check(await call('game:detect'));
   }
   delegate(root, 'click', '[data-act]', async (el) => {
