@@ -32,12 +32,13 @@ const box = (icon, title, body, extra) => `<div class="gp flat"><div class="gh">
  */
 export function mount(root, ctx) {
   root.innerHTML = `<header class="scr-head in" style="--i:0"><div><h1>${t('Настройки')}</h1></div></header><div id="host"></div>`;
+  const rage = S.info?.gamePlatform === 'ragemp';
   const TABS = [
     { k: 'game', name: t('Игра'), icon: 'folder' }, { k: 'gfx', name: t('Графика'), icon: 'gauge' },
     { k: 'voice', name: t('Голос'), icon: 'mega' }, { k: 'keys', name: t('Клавиши'), icon: 'grid' },
     { k: 'ingame', name: t('В игре'), icon: 'gamepad' }, { k: 'download', name: t('Загрузка'), icon: 'down2' },
     { k: 'app', name: t('Лаунчер'), icon: 'sliders' }, { k: 'look', name: t('Интерфейс'), icon: 'palette' }, { k: 'about', name: t('О программе'), icon: 'info' },
-  ];
+  ].filter(tab => !rage || ['game', 'app', 'look', 'about'].includes(tab.k));
   const PREF_TABS = ['game', 'gfx', 'voice', 'keys', 'ingame'];
   let booted = false; // onShow вызывается уже внутри tabs(), до объявления состояния ниже — первую загрузку делаем в конце mount
   const view = tabs($('#host', root), TABS, { initial: (ctx.arg && ctx.arg.tab) || lastTab, label: t('Настройки'), onShow: (k) => { lastTab = k; if (!booted) return; if (k === 'download') loadCache(); if (PREF_TABS.includes(k)) loadPrefs(); if (k !== 'voice') micStop(); } });
@@ -49,7 +50,10 @@ export function mount(root, ctx) {
         <div class="sact"><button class="bt g sm" data-act="detect">${ic('search')}${t('Найти автоматически')}</button><button class="bt g sm" data-act="browse">${t('Выбрать…')}</button></div></div>
       <div class="srow"><div class="st"><b>${t('Версия игры')}</b><small data-f="gver"></small></div></div>
       <div class="found" data-f="found"></div>`)}
-    ${box('shield', t('Клиент 4ONE'), `
+    ${rage ? box('shield', 'RAGE:MP', `
+      <div class="srow"><div class="st"><b>${t('Путь к клиенту')}</b><small class="path" data-f="ragePath"></small></div>
+        <div class="sact"><button class="bt g sm" data-act="rageFolder">${t('Папка')}</button><button class="bt g sm" data-act="rageFile">${t('Файл')}</button></div></div>
+      ${sw('rageManual', t('Ручное подключение'), t('Открывать клиент без адреса. Выберите Direct Connect в RAGE:MP.'))}`) : box('shield', t('Клиент 4ONE'), `
       <div class="srow"><div class="st"><b>${t('Файлы клиента')}</b><small data-f="client"></small></div>
         <div class="sact"><button class="bt g sm" data-act="verify" data-f="inst">${ic('refresh')}${t('Проверить')}</button><button class="bt g dng sm" data-act="uninstall" data-f="inst">${t('Удалить')}</button></div></div>`)}
   </div>`;
@@ -58,7 +62,7 @@ export function mount(root, ctx) {
     + row(t('Приоритет процесса игры'), t('«Высокий» может дать немного больше FPS на слабых ПК'), pick('gamePriority', t('Приоритет процесса игры'), [['normal', t('Обычный')], ['abovenormal', t('Выше среднего')], ['high', t('Высокий')]]))
     + row(t('Режим окна GTA V'), t('Меняется в настройках самой игры (settings.xml)'), ppick('windowMode', t('Режим окна GTA V'), [['fullscreen', t('Полный экран')], ['borderless', t('Без рамки')], ['windowed', t('В окне')]]))
     + psw('vsync', t('Вертикальная синхронизация'), t('Без разрывов кадра, но с небольшой задержкой ввода')))}</div>`);
-  P('download').innerHTML = `<div class="stack">
+  if (!rage) P('download').innerHTML = `<div class="stack">
     ${box('folder', t('Папка 4ONE RP'), `
       <div class="srow"><div class="st"><b>${t('Всё для игры в одной папке')}</b><small class="path" data-f="root"></small></div>
         <div class="sact"><button class="bt g sm" data-act="rootOpen">${t('Открыть папку')}</button></div></div>
@@ -81,12 +85,12 @@ export function mount(root, ctx) {
     + sw('newsBadge', t('Счётчик новых новостей'), t('Число на значке «Новости» в левой панели')))}
   </div>`;
   const lockNote = `<div class="pref-lock" data-f="lock" hidden>${ic('alert')}<span>${t('GTA V запущена — эти настройки можно менять после выхода из игры или в самой игре через F1.')}</span></div>`;
-  P('gfx').innerHTML = `<div class="stack">${lockNote}${box('gauge', t('Графика'),
+  if (!rage) P('gfx').innerHTML = `<div class="stack">${lockNote}${box('gauge', t('Графика'),
     prange('drawDistance', t('Дальность прорисовки'), t('Больше — дальше видно, ниже FPS'), 50, 200, 5, '%')
     + `<div class="srow"><div class="st"><b>${t('Ограничение FPS')}</b><small>${t('Ровный темп кадров, меньше рывков. «Как у сервера» — значение сервера')}</small></div>${ppick('fpsLimit', t('Ограничение FPS'), [[-1, t('Как у сервера')], [0, t('Без ограничения')], [30, '30'], [60, '60'], [120, '120'], [144, '144'], [165, '165'], [240, '240']])}</div>`
     + psw('cefGpu', t('Страницы на видеокарте'), t('Интерфейс сервера плавнее, меньше нагрузка на процессор. Применится при следующем запуске игры')))}
     <p class="snote">${t('Эти настройки — те же, что в меню F1 в игре. Изменения применятся при следующем запуске.')}</p></div>`;
-  P('voice').innerHTML = `<div class="stack">${lockNote}${box('mega', t('Звук и голос'),
+  if (!rage) P('voice').innerHTML = `<div class="stack">${lockNote}${box('mega', t('Звук и голос'),
     psw('voiceEnabled', t('Голосовой чат'), t('Выключен — микрофон закрыт, других не слышно'))
     + `<div class="srow"><div class="st"><b>${t('Микрофон')}</b><small>${t('Для голосового чата')}</small></div><select class="sel" data-pref-sel="micDevice" aria-label="${t('Микрофон')}"></select></div>`
     + `<div class="srow"><div class="st"><b>${t('Динамики')}</b><small>${t('Где слышны другие игроки')}</small></div><select class="sel" data-pref-sel="outDevice" aria-label="${t('Динамики')}"></select></div>`
@@ -99,14 +103,14 @@ export function mount(root, ctx) {
     + psw('voiceNoise', t('Подавление фона'), t('Убирает гул и тихий шум между словами'))
     + `<div class="srow"><div class="st"><b>${t('Проверка микрофона')}</b><small>${t('Говорите — полоска покажет уровень. Звук никуда не отправляется')}</small></div>
         <div class="mic"><div class="pb thick mic-pb"><i data-f="mic"></i></div><button class="bt g sm" data-act="mic">${ic('mega')}<span data-f="micLabel">${t('Проверить')}</span></button></div></div>`)}</div>`;
-  P('keys').innerHTML = `<div class="stack">${lockNote}${box('grid', t('Клавиши'),
+  if (!rage) P('keys').innerHTML = `<div class="stack">${lockNote}${box('grid', t('Клавиши'),
     pkey('voiceKey', t('Голос'), t('Удерживайте, чтобы говорить'))
     + pkey('radioKey', t('Рация'), t('Голос в каналах сервера'))
     + pkey('chatKey', t('Чат'), t('Открыть строку чата'))
     + pkey('consoleKey', t('Консоль'), t('Открыть консоль клиента'))
     + `<div class="srow"><div class="st"><b>${t('Как на сервере')}</b><small>${t('Вернуть клавиши, которые задал сервер')}</small></div><button class="bt g sm" data-act="prefReset" data-g="keys">${t('Сбросить')}</button></div>`)}
     <p class="snote">${t('Нажмите на клавишу и затем нужную кнопку клавиатуры или мыши. Esc — отмена, Backspace — как на сервере.')}</p></div>`;
-  P('ingame').innerHTML = `<div class="stack">${lockNote}${box('palette', t('Внешний вид в игре'),
+  if (!rage) P('ingame').innerHTML = `<div class="stack">${lockNote}${box('palette', t('Внешний вид в игре'),
     `<div class="srow"><div class="st"><b>${t('Акцентный цвет')}</b><small>${t('Ники, консоль, уведомления, чат и меню F1')}</small></div>
       <div class="acc" role="radiogroup" aria-label="${t('Акцентный цвет')}"><button role="radio" aria-checked="false" data-pref-pick="accent" data-v="" class="acc-srv" title="${t('Как на сервере')}" aria-label="${t('Как на сервере')}">${ic('server')}</button>${ACCENTS.map((c) => `<button role="radio" aria-checked="false" data-pref-pick="accent" data-v="${c}" style="--c:${c}" aria-label="${c}" title="${c}"></button>`).join('')}</div></div>`
     + `<div class="srow"><div class="st"><b>${t('Уведомления')}</b><small>${t('Вид карточек уведомлений')}</small></div>${ppick('alerts', t('Уведомления'), [['', t('Как на сервере')], ['card', t('Карточка')], ['pill', t('Капсула')], ['strip', t('Полоса')]])}</div>`
@@ -211,10 +215,11 @@ export function mount(root, ctx) {
     $$('[data-pick]', root).forEach((b) => b.setAttribute('aria-checked', String(String(s[b.dataset.pick]) === b.dataset.v)));
     const hid = $('[data-sw=startHidden]', root); if (hid) hid.disabled = !s.autostart;
     const setT = (n, v) => { const e = F(n); if (e && e.textContent !== v) e.textContent = v; };
+    setT('ragePath', cl.exe || t('Клиент не найден'));
     setT('path', g.gta ? g.gta.dir : t('Не найдена'));
     setT('client', cl.installed ? `${t('Установлен')} ${cl.version || ''}`.trim() : t('Не установлен'));
     setT('client2', cl.installed ? `${t('Установлен')} ${cl.version || ''}`.trim() : t('Не установлен'));
-    setT('gver', g.gta ? [g.gta.version ? 'Legacy ' + g.gta.version : t('Версия не определена'), SRC[g.gta.source] || ''].filter(Boolean).join(' · ') : '—');
+    setT('gver', g.gta ? [g.gta.enhancedOnly ? 'Enhanced' : g.gta.version ? 'Legacy ' + g.gta.version : t('Версия не определена'), SRC[g.gta.source] || ''].filter(Boolean).join(' · ') : '—');
     const L = g.layout;
     setT('root', L ? L.root : '—');
     setT('where', !L ? '—' : L.inLayout ? (cl.installed ? t('Установлены в папке 4ONE RP') : t('Будут установлены в папку 4ONE RP')) : t('Сейчас в другой папке: {d}', { d: L.installedDir }));
@@ -279,6 +284,7 @@ export function mount(root, ctx) {
   delegate(root, 'click', '[data-act]', async (el) => {
     const a = el.dataset.act;
     if (a === 'detect') { const r = await call('game:detect'); if (check(r)) toast(r.data && r.data.gta ? 'ok' : 'warn', r.data && r.data.gta ? t('GTA V найдена') : t('GTA V не найдена — укажите папку вручную')); }
+    else if (a === 'rageFolder' || a === 'rageFile') check(await call('game:browseRage', a === 'rageFolder' ? 'folder' : 'file'));
     else if (a === 'browse') check(await call('game:browse'));
     else if (a === 'verify') check(await call('game:verify'));
     else if (a === 'uninstall') {

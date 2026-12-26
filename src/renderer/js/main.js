@@ -122,10 +122,11 @@ delegate($('#rail'), 'click', '[data-res]', (el) => call('app:openExternal', el.
 
 /** Гость открыл раздел, где нужен аккаунт: предлагаем войти. */
 async function askLogin(route) {
+  if (S.info?.coreConfigured === false) return toast('warn', t('Нет связи с сервисом аккаунтов'));
   const v = await modal({
     title: t('Нужен вход'), icon: 'userc',
     body: `<p>${route === 'codes' ? t('Промокоды зачисляются на аккаунт — войдите, чтобы их активировать.') : t('Раздел доступен после входа в аккаунт.')}</p>
-      <p class="mut">${t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
+      <p class="mut">${S.info?.gamePlatform === 'ragemp' ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
     buttons: [{ label: t('Позже'), value: 'no', cls: 'g' }, { label: t('Войти через сайт'), value: 'login' }],
   });
   if (v === 'login') { const r = await call('auth:login'); if (!r.ok) toast('err', r.message); }
@@ -137,8 +138,8 @@ async function openProfile() {
     const v = await modal({
       title: t('Вы играете без входа'), icon: 'userc',
       body: `<p>${t('Войдите, чтобы видеть баланс 4Coin, активировать коды и управлять аккаунтом.')}</p>
-        <p class="mut">${t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
-      buttons: [{ label: t('К экрану входа'), value: 'exit', cls: 'g' }, { label: t('Войти через сайт'), value: 'login' }],
+        <p class="mut">${S.info?.gamePlatform === 'ragemp' ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
+      buttons: [{ label: t('К экрану входа'), value: 'exit', cls: 'g' }, ...(S.info?.coreConfigured === false ? [] : [{ label: t('Войти через сайт'), value: 'login' }])],
     });
     if (v === 'login') { const r = await call('auth:login'); if (!r.ok) toast('err', r.message); }
     else if (v === 'exit') call('auth:guest', false);
@@ -166,7 +167,7 @@ export async function loadData(force) {
   const r = await call('data:bootstrap', !!force);
   if (r.ok) {
     patch({ data: r.data, net: true }, 'data');
-    setBanner('offline', r.data.stale ? { kind: 'warn', icon: 'signal', text: t('Показаны сохранённые данные'), sub: t('Нет связи с сервером 4ONE'), actions: [{ label: t('Повторить'), cls: 'g', run: () => loadData(true) }] } : null);
+    setBanner('offline', r.data.stale && S.info?.coreConfigured !== false ? { kind: 'warn', icon: 'signal', text: t('Показаны сохранённые данные'), sub: S.info?.gamePlatform === 'ragemp' ? t('Нет связи с сервисом аккаунтов') : t('Нет связи с сервером 4ONE'), actions: [{ label: t('Повторить'), cls: 'g', run: () => loadData(true) }] } : null);
     setBanner('notice', r.data.notice ? { icon: 'info', text: r.data.notice } : null);
   } else if (r.code === 'network_error' || r.code === 'timeout') {
     patch({ net: false }, 'net');

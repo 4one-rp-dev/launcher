@@ -15,10 +15,11 @@ function createHttp(opts) {
   const log = o.log;
 
   async function request(path, init) {
+    if (!base) return fail('network_error');
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), timeoutMs);
     let res;
-    try { res = await doFetch(`${base}${path}`, Object.assign({ signal: ctrl.signal, cache: 'no-store' }, init)); }
+    try { res = await doFetch(`${base}${path}`, Object.assign({ signal: ctrl.signal, cache: 'no-store', redirect: 'error' }, init)); }
     catch (e) {
       clearTimeout(t);
       if (log) log.warn('core', `${path}: ${e && e.name === 'AbortError' ? 'timeout' : (e && e.message)}`);

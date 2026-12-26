@@ -16,7 +16,7 @@ const NOTICE = () => ({
   'not-installed': ['down2', t('Установите клиент 4ONE'), t('Один раз скачаем нужные файлы, потом будут докачиваться только изменения.')],
   'needs-update': ['refresh', t('Доступно обновление клиента'), t('Обновите файлы перед запуском — это быстрее, чем кажется.')],
 });
-const ST = { online: ['ok', 'Онлайн'], maintenance: ['warn', 'Технические работы'], offline: ['no', 'Недоступен'] };
+const ST = { unknown: ['mute', 'Статус неизвестен'], online: ['ok', 'Онлайн'], maintenance: ['warn', 'Технические работы'], offline: ['no', 'Недоступен'] };
 
 export function mount(root, ctx) {
   root.innerHTML = `
@@ -53,21 +53,25 @@ export function mount(root, ctx) {
       box.innerHTML = `<div class="hero-mid"><h1 class="hero-name">4ONE RP</h1><p class="hero-desc">${t('Список появится, когда проект откроет сервер')}</p></div>`; return;
     }
     const [tone, label] = ST[srv.status] || ST.offline;
+    const rage = srv.platform === 'ragemp';
     const pct = srv.max ? Math.min(1, srv.online / srv.max) : 0;
     box.innerHTML = `
       <div class="hero-top">
         <span class="bdg ${tone}"><i class="dot ${tone === 'ok' ? 'on' : tone === 'no' ? 'off' : 'warn'}"></i>${esc(t(label))}</span>
-        ${srv.tag ? `<span class="bdg mute">${esc(srv.tag)}</span>` : ''}
+        ${srv.tag ? `<span class="bdg mute">${esc(srv.platform === 'ragemp' ? t(srv.tag) : srv.tag)}</span>` : ''}
         ${srv.recommended ? `<span class="bdg">${ic('sparkle')}${t('Рекомендуем')}</span>` : ''}
         <span class="sp"></span>
         ${srv.address ? `<button class="chip-copy" data-act="copy" data-v="${esc(srv.address)}" title="${t('Скопировать адрес сервера')}">${esc(srv.address)}${ic('copy')}</button>` : ''}
       </div>
       <div class="hero-mid">
         <h1 class="hero-name">${esc(srv.name)}</h1>
+        ${rage ? `<p class="hero-desc">${t('Если открылось меню, выберите Direct Connect, введите адрес и пароль ЗБТ. Игровой аккаунт создаётся в игре.')}</p>` : ''}
         ${srv.description ? `<p class="hero-desc">${esc(srv.description)}</p>` : ''}
       </div>
       <div class="hero-stats">
-        <div class="hs hs-on"><b class="num">${num(srv.online)}<small> / ${num(srv.max)}</small></b><span>${t('Сейчас играют')}</span><div class="pb"><i style="--p:${pct}"></i></div></div>
+        ${srv.online != null ? `<div class="hs hs-on"><b class="num">${num(srv.online)}<small> / ${num(srv.max)}</small></b><span>${t('Сейчас играют')}</span><div class="pb"><i style="--p:${pct}"></i></div></div>` : ''}
+        ${srv.queue != null ? `<span>${t('В очереди · {n}', { n: num(srv.queue) })}</span>` : ''}
+        ${rage ? `<button class="link" data-act="help">${t('Как подключиться')}</button>` : ''}
       </div>
       <div class="hero-foot" id="hero-foot"></div>`;
     renderFoot();
@@ -77,7 +81,8 @@ export function mount(root, ctx) {
   function renderFoot() {
     const foot = $('#hero-foot', hero); if (!foot) return;
     const srv = selectedServer(); const g = S.game; const v = phaseView(g, srv, S.net);
-    const note = NOTICE()[g && g.phase];
+    const rage = srv?.platform === 'ragemp';
+    const note = rage && g?.phase === 'unsupported' ? null : NOTICE()[g && g.phase];
     const key = (v.pct != null ? 'p' : '') + (v.cancel ? 'c' : '');
     if (foot.dataset.k !== key) {
       foot.dataset.k = key;
@@ -89,13 +94,30 @@ export function mount(root, ctx) {
         </div>`;
     }
     const btn = $('.play', foot); btn.disabled = !!v.disabled; btn.classList.toggle('busy', !!v.busy); btn.classList.toggle('idle', !v.disabled && v.action === 'play');
-    btn.innerHTML = (v.busy ? '' : ic(v.action === 'browse' ? 'folder' : v.action === 'install' ? 'down2' : 'play')) + esc(v.label);
+    btn.innerHTML = (v.busy ? '' : ic(['browse', 'rage'].includes(v.action) ? 'folder' : v.action === 'install' ? 'down2' : 'play')) + esc(v.label);
     $('#hs-text', foot).innerHTML = statusHtml(v);
     // подсказка по фазе — одной строкой под статусом, а не отдельной плашкой над кнопками
     const sub = $('#hs-sub', foot); const hint = note && v.pct == null ? note[2] : '';
-    sub.hidden = !hint; if (sub.textContent !== hint) sub.textContent = hint;
+    let text = hint;
+    sub.classList.remove('tone-warn');
+    if (rage && g?.phase === 'no-rage') text = t('Выберите папку клиента или ragemp_v.exe.');
+    if (rage && ['ready', 'launching', 'client-open', 'connecting'].includes(g?.phase)) {
+      const free = g.client.freeGiB;
+      const lite = srv.id === 'rage-lite';
+      text = lite ? t('Загрузка ≈ 162 МБ. На Lite нужен отдельный тестовый аккаунт.')
+        : t('Первая загрузка в RAGE:MP ≈ 20 ГБ. Оставьте 50 ГБ с запасом.');
+      if (free != null) text += ' ' + t('На диске клиента свободно {n} ГБ.', { n: free });
+      sub.classList.toggle('tone-warn', free != null && free < (lite ? 1 : 50));
+    }
+    sub.hidden = !text; if (sub.textContent !== text) sub.textContent = text;
     const pb = $('#hs-pb', foot); if (pb) { pb.setAttribute('aria-valuenow', String(Math.round(v.pct * 100))); $('i', pb).style.setProperty('--p', v.pct); }
-    const ver = $('[data-act=verify]', foot); if (ver) ver.disabled = !(g && ['ready', 'needs-update', 'error'].includes(g.phase));
+    const ver = $('[data-act=verify]', foot); if (ver) {
+      ver.disabled = !(g && ['ready', 'needs-update', 'error', 'no-rage', 'no-gta'].includes(g.phase));
+      if (rage) {
+        ver.title = t('Найти автоматически');
+        ver.setAttribute('aria-label', ver.title);
+      }
+    }
   }
 
   // ---------- карточки серверов ----------
@@ -109,8 +131,8 @@ export function mount(root, ctx) {
     grid.innerHTML = list.map((s, k) => {
       const [tone, label] = ST[s.status] || ST.offline; const pct = s.max ? Math.min(1, s.online / s.max) : 0;
       return `<button class="sc in" style="--i:${Math.min(k, 6) + 2};--sc:${hueOf(s.id)}" role="radio" aria-checked="${s.id === d.selectedServerId}" data-act="pick" data-id="${esc(s.id)}">
-        <span class="sc-top"><i class="dot ${tone === 'ok' ? 'on' : tone === 'no' ? 'off' : 'warn'}"></i><b>${esc(s.name)}</b>${s.tag ? `<span class="bdg mute">${esc(s.tag)}</span>` : ''}</span>
-        <span class="sc-mid">${s.status === 'online' ? `<b class="num">${num(s.online)}</b><small> / ${num(s.max)}</small>` : `<small class="tone-${tone === 'warn' ? 'warn' : 'err'}">${esc(t(label))}</small>`}</span>
+        <span class="sc-top"><i class="dot ${tone === 'ok' ? 'on' : tone === 'no' ? 'off' : 'warn'}"></i><b>${esc(s.name)}</b>${s.tag ? `<span class="bdg mute">${esc(s.platform === 'ragemp' ? t(s.tag) : s.tag)}</span>` : ''}</span>
+        <span class="sc-mid">${s.status === 'online' && s.online != null ? `<b class="num">${num(s.online)}</b><small> / ${num(s.max)}</small>` : `<small class="tone-${tone === 'no' ? 'err' : tone}">${esc(t(label))}</small>`}</span>
         <span class="pb"><i style="--p:${s.status === 'online' ? pct : 0}"></i></span>
         ${s.recommended ? `<span class="sc-flag">${ic('sparkle')}</span>` : ''}
       </button>`;
@@ -143,9 +165,35 @@ export function mount(root, ctx) {
     const r = await call('servers:select', id);
     if (!r.ok) { patch({ data: Object.assign({}, S.data, { selectedServerId: prev }) }, 'srv'); check(r); }
   }
+  async function copyAddress(address) {
+    if (check(await call('app:copyText', address))) toast('ok', t('Адрес скопирован'));
+  }
+  async function help() {
+    const address = selectedServer().address;
+    const [ip, port] = address.split(':');
+    const action = await modal({
+      title: t('Как подключиться'), icon: 'gamepad',
+      body: `<p>RAGE:MP → Direct Connect</p><p><b>IP</b> ${esc(ip)} · <b>${t('Порт')}</b> ${esc(port)}</p>
+        <p>${t('Введите пароль ЗБТ в RAGE:MP. Дождитесь загрузки и войдите или зарегистрируйтесь в игре.')}</p>
+        <p class="mut">${t('Если клиент не открывается, включите ручное подключение в настройках игры.')}</p>`,
+      buttons: [{ label: t('Скопировать адрес сервера'), value: 'copy' }, { label: t('Настройки'), value: 'settings', cls: 'g' }],
+    });
+    if (action === 'copy') await copyAddress(address);
+    if (action === 'settings') ctx.go('settings', { tab: 'game' });
+  }
+  async function browseRage() {
+    const kind = await modal({
+      title: t('Укажите путь к RAGE:MP'), icon: 'folder',
+      body: t('Выберите установленный клиент. Если его нет, проверьте доступность установщика на официальном сайте или обратитесь к организатору теста.'),
+      buttons: [{ label: t('Папка'), value: 'folder' }, { label: t('Файл'), value: 'file', cls: 'g' }, { label: t('Сайт RAGE:MP'), value: 'site', cls: 'g' }],
+    });
+    if (kind === 'site') return openExt('https://rage.mp/');
+    if (kind) check(await call('game:browseRage', kind));
+  }
   async function onPlay() {
     const v = phaseView(S.game, selectedServer(), S.net);
     if (v.disabled) return;
+    if (v.action === 'rage') return browseRage();
     if (v.action === 'browse') {
       const r = await call('game:browse'); if (!check(r)) return;
       if (S.game && S.game.phase === 'no-gta') modal({ title: t('GTA V не найдена'), icon: 'folder', body: t('В выбранной папке нет <b>GTA5.exe</b>. Укажите папку, где установлена GTA V Legacy (Rockstar, Steam или Epic Games).') });
@@ -161,7 +209,8 @@ export function mount(root, ctx) {
     else if (a === 'verify') check(await call('game:verify'));
     else if (a === 'folder') check(await call('app:openPath', 'game'));
     else if (a === 'reload') { el.disabled = true; await ctx.refresh(true); el.disabled = false; }
-    else if (a === 'copy') { try { await navigator.clipboard.writeText(el.dataset.v); toast('ok', t('Адрес скопирован')); } catch (_) { toast('err', t('Не удалось скопировать')); } }
+    else if (a === 'copy') await copyAddress(el.dataset.v);
+    else if (a === 'help') await help();
     else if (a === 'allnews') ctx.go('news');
     else if (a === 'link') openExt(el.dataset.k);
     else if (a === 'read') { const n = news().find((x) => x.id === el.dataset.id); openExt(n && n.url ? n.url : 'news'); }

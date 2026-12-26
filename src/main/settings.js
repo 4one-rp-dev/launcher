@@ -4,6 +4,8 @@ const path = require('path');
 
 /** Описание настроек: тип и значение по умолчанию. Всё, чего нет в схеме, отбрасывается. */
 const SCHEMA = {
+  rageManual: { type: 'boolean', def: false },
+  ragePath: { type: 'string', def: '' },
   gamePath: { type: 'string', def: '' },
   selectedServerId: { type: 'string', def: '' },
   closeAfterStart: { type: 'boolean', def: false },
@@ -70,7 +72,7 @@ function createSettings(dir, hooks) {
     },
     /** Сброс интерфейсных и игровых настроек; путь к GTA, выбранный сервер и счётчики остаются */
     async reset() {
-      const keep = {}; for (const k of ['gamePath', 'selectedServerId', 'lastSeenNews', 'playMinutes', 'guest', 'lastRoute']) keep[k] = cur[k];
+      const keep = {}; for (const k of ['gamePath', 'ragePath', 'selectedServerId', 'lastSeenNews', 'playMinutes', 'guest', 'lastRoute']) keep[k] = cur[k];
       const before = cur; cur = Object.assign(defaults(), keep);
       clearTimeout(timer); timer = setTimeout(flush, 150);
       if (hooks && hooks.onChange) hooks.onChange(cur, before);

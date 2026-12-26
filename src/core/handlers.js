@@ -89,6 +89,7 @@ function createHandlers(s) {
     'prefs:set': async (patch) => (patch && typeof patch === 'object' && !Array.isArray(patch) && Object.keys(patch).length <= 8 ? s.prefs.set(patch) : fail('bad_request')),
     'prefs:reset': async (group) => (['keys', 'look', 'all'].includes(group) ? s.prefs.reset(group) : fail('bad_request')),
     'game:detect': async () => s.game.detect(),
+    'game:browseRage': async (kind) => (s.game.browseRage && ['folder', 'file'].includes(kind) ? s.game.browseRage(kind) : fail('bad_request')),
     'game:browse': async () => s.game.browse(),
     'game:setPath': async (p) => (str(p, 1024) ? s.game.setPath(p) : fail('bad_request')),
     'game:install': async () => s.game.install(),
@@ -132,6 +133,8 @@ function createHandlers(s) {
     'settings:reset': async () => ok(await s.settings.reset()),
     'settings:set': async (patch) => {
       if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return fail('bad_request');
+      // Изменить путь к исполняемому файлу можно только через системный диалог.
+      if ('ragePath' in patch) return fail('bad_request');
       return ok(await s.settings.set(patch));
     },
 

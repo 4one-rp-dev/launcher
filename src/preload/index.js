@@ -9,7 +9,7 @@ const CHANNELS = [
   'auth:status', 'auth:login', 'auth:cancel', 'auth:logout', 'auth:guest', 'auth:password', 'auth:mfa', 'auth:mfaCancel', 'auth:register',
   'data:bootstrap',
   'servers:select',
-  'game:state', 'game:detect', 'game:browse', 'game:setPath',
+  'game:state', 'game:detect', 'game:browse', 'game:browseRage', 'game:setPath',
   'game:install', 'game:verify', 'game:play', 'game:cancel', 'game:uninstall', 'game:relocate',
   'prefs:get', 'prefs:set', 'prefs:reset',
   'codes:redeem', 'codes:history',

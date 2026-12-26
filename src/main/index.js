@@ -91,15 +91,15 @@ function createTray(lang) {
 }
 
 // ---------- настройки игры (F1 и settings.xml) ----------
-function createPrefs({ runner, log }) {
+function createPrefs({ runner, log, rage }) {
   const { createPlayerCfg, DEFAULTS } = require('./player-cfg');
   const { createGtaSettings } = require('./gta-settings');
-  const cfg = createPlayerCfg({ log });
+  const cfg = rage ? null : createPlayerCfg({ log });
   const gta = createGtaSettings({ documents: app.getPath('documents') });
   const GTA_KEYS = ['windowMode', 'vsync'];
   async function get(force) {
-    const [devices, running] = await Promise.all([cfg.devices(force), runner.isRunning(config.game.exe)]);
-    return ok({ cfg: cfg.read(), gta: gta.read(), devices, running, file: cfg.file });
+    const [devices, running] = await Promise.all([rage ? { inputs: [], outputs: [] } : cfg.devices(force), runner.isRunning(config.game.exe)]);
+    return ok({ cfg: rage ? {} : cfg.read(), gta: gta.read(), devices, running, file: cfg?.file });
   }
   return {
     get,
@@ -107,6 +107,7 @@ function createPrefs({ runner, log }) {
       if (await runner.isRunning(config.game.exe)) return fail('game_running'); // игра перезапишет файл своими значениями
       const g = {}; const c = {};
       for (const [k, v] of Object.entries(patch)) { if (GTA_KEYS.includes(k)) g[k] = v; else if (k in DEFAULTS) c[k] = v; }
+      if (rage && Object.keys(c).length) return fail('bad_request');
       try {
         if (Object.keys(c).length) cfg.write(c);
         if (Object.keys(g).length) { const st = gta.read(); if (!st.exists) return fail('gta_settings_missing'); gta.write(g); }
@@ -114,6 +115,7 @@ function createPrefs({ runner, log }) {
       return get(false);
     },
     async reset(group) {
+      if (rage) return fail('bad_request');
       if (await runner.isRunning(config.game.exe)) return fail('game_running');
       try {
         if (group === 'all') { const p = {}; for (const k of Object.keys(DEFAULTS)) p[k] = DEFAULTS[k]; cfg.write(p); } else cfg.reset(group);
@@ -124,7 +126,8 @@ function createPrefs({ runner, log }) {
 }
 
 // ---------- сервисы ----------
-function buildServices(settings) {
+function buildServices(settings, mode) {
+  const rage = mode === 'ragemp';
   const realWin = {
     minimize: () => win && win.minimize(),
     toggleMaximize: () => { if (!win) return false; if (win.isMaximized()) win.unmaximize(); else win.maximize(); return win.isMaximized(); },
@@ -139,7 +142,7 @@ function buildServices(settings) {
   const appSvc = {
     async info() {
       return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, platform: process.platform,
-        mock: config.mock, scenario: config.mockScenario, packaged: app.isPackaged, userData, canEncrypt: safeStorage.isEncryptionAvailable() };
+        gamePlatform: mode, coreConfigured: !!config.core.url || config.mock, mock: config.mock, scenario: config.mockScenario, packaged: app.isPackaged, userData, canEncrypt: safeStorage.isEncryptionAvailable() };
     },
     async openExternal(key) {
       const url = security.resolveExternal(key);
@@ -148,6 +151,7 @@ function buildServices(settings) {
     },
     /** Страница входа Core API: только наш хост и путь /oauth/authorize (https; http — только localhost для разработки). */
     async openAuth(url) {
+      if (!config.core.url) return fail('network_error');
       try {
         const u = new URL(String(url)); const core = new URL(config.core.url);
         const local = ['127.0.0.1', 'localhost'].includes(core.hostname);
@@ -197,15 +201,15 @@ function buildServices(settings) {
   const { createOAuthClient } = require('./api/oauth');
   const { createVault, createAuth } = require('./session');
   const { createData, createCodes, createAccount } = require('./data');
-  const { createPlatform } = require('./client/platform');
-  const { createKit } = require('./client/kit');
   const { createRunner } = require('./runner');
-  const { createGame } = require('./game');
+  const { createGame } = require('./platforms');
   const { createUpdater } = require('./updater');
 
   let authRef = null; // токен берётся у сессии при каждом запросе
   const backend = createBackend(createCoreApi({ log, getToken: () => (authRef ? authRef.freshToken() : null) }), log);
-  const vault = createVault(userData, safeStorage);
+  // Токены прежнего Core API нельзя отправлять на другой origin.
+  const vaultDir = mode === 'flovmp' && config.core.url === config.core.legacyUrl ? userData : path.join(userData, 'core', require('crypto').createHash('sha256').update(config.core.url).digest('hex'));
+  const vault = createVault(vaultDir, safeStorage);
   const oauth = createOAuthClient({ log });
   const auth = createAuth({
     oauth, backend, vault, bus, log, openAuth: appSvc.openAuth, loginTimeoutMs: config.core.loginTimeoutMs,
@@ -215,20 +219,40 @@ function buildServices(settings) {
   authRef = auth;
   authHandler = (link) => { auth.handleCallback(link).catch((e) => log.error('auth', e.stack || e)); };
   const runner = createRunner({ shell, log });
-  const data = createData({ backend, auth, settings, log, tcpPing: runner.tcpPing, onLinks: security.setLinks, linkKeys: security.configuredLinks });
+  const data = createData({ mode, backend, auth, settings, log, tcpPing: runner.tcpPing, onLinks: security.setLinks, linkKeys: security.configuredLinks });
   const codes = createCodes({ backend, auth, log });
   const account = createAccount({ backend, auth });
-  const platform = createPlatform({ log });
-  // раскладка как у RMRP: <корень>\Launcher, \Game, \Game\data; комплект клиента — в Game\.4one\kit
-  const layout = require('./layout').resolveLayout({ packaged: app.isPackaged });
-  log.info('layout', `корень ${layout.root}${layout.own ? '' : ' (лаунчер вне …\\Launcher)'}`);
-  const kitDir = layout.kit;
-  const kit = createKit({ dir: kitDir, log, devDir: process.env.L4_KIT_DIR || '', maxBps: () => (Number(settings.get().dlLimit) || 0) * 1024 * 1024 });
-  kitRef = kit;
-  let guestName = ''; try { guestName = require('os').userInfo().username; } catch (_) { /* нет имени */ }
-  game = createGame({ settings, data, auth, platform, kit, runner, bus, log, guestName, layout, dialog: { pickFolder: pick } });
+  function floServices() {
+    const platform = require('./client/platform').createPlatform({ log });
+    const layout = require('./layout').resolveLayout({ packaged: app.isPackaged });
+    const kit = require('./client/kit').createKit({ dir: layout.kit, log, devDir: process.env.L4_KIT_DIR || '', maxBps: () => Number(settings.get().dlLimit) * 1024 * 1024 });
+    kitRef = kit;
+    let guestName = '';
+    try { guestName = require('os').userInfo().username; } catch (_) { /* нет имени */ }
+    return { platform, kit, layout, guestName };
+  }
+  const tr = key => mt(settings.get().lang, key);
+  const dialogs = {
+    pickFolder: pick,
+    async pickRage(kind) {
+      const options = kind === 'folder' ? { properties: ['openDirectory'] } :
+        { properties: ['openFile'], filters: [{ name: 'ragemp_v.exe', extensions: ['exe'] }] };
+      const r = await dialog.showOpenDialog(win, { title: tr('Укажите путь к RAGE:MP'), ...options });
+      return r.canceled ? '' : r.filePaths[0];
+    },
+    async confirmConflicts(files) {
+      const r = await dialog.showMessageBox(win, {
+        type: 'warning', message: tr('Возможен конфликт с модами'),
+        detail: files.join(', ') + '\n\n' + tr('Закройте игру, сохраните копию модов и временно перенесите плагины из папки GTA V. Проверьте параметры запуска и восстановите файлы через магазин. Лаунчер ничего не удаляет.'),
+        buttons: [tr('Отмена'), tr('Открыть папку'), tr('Всё равно продолжить')], defaultId: 0, cancelId: 0,
+      });
+      if (r.response === 1) await appSvc.openPath('game');
+      return r.response === 2;
+    },
+  };
+  game = createGame({ mode, settings, data, auth, runner, bus, log, floServices, dialog: dialogs });
   const updater = createUpdater({ bus, log, app, settings });
-  const prefs = createPrefs({ runner, log });
+  const prefs = createPrefs({ runner, log, rage });
   return { app: appSvc, win: realWin, auth, data, game, codes, account, settings, updater, log, prefs };
 }
 
@@ -245,7 +269,11 @@ app.whenReady().then(async () => {
       if ((cur.autostart !== prev.autostart || cur.startHidden !== prev.startHidden) && app.isPackaged) app.setLoginItemSettings({ openAtLogin: cur.autostart, args: cur.startHidden ? ['--hidden'] : [] });
     },
   });
-  const services = buildServices(settings);
+  // Выбор фиксируется на весь сеанс, включая фоновое обновление каталога.
+  const mode = config.mock ? 'flovmp' : await require('./platforms').choosePlatform(config.platform, () =>
+    require('./api/core').createCoreApi({ timeoutMs: 3500 }).get('/v1/bootstrap', { auth: false }));
+  const services = buildServices(settings, mode);
+  app.on('before-quit', () => settings.flush());
   const handlers = createHandlers(services);
 
   for (const ch of CHANNELS) {

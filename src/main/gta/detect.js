@@ -55,8 +55,8 @@ function inspectDir(dir, source, deps) {
     hasLegacy, hasEnhanced: hasEnh,
     version,
     // Legacy не ниже нужной версии (сервер пускает 1.0.3889 и новее); если версию прочитать не удалось — не блокируем
-    isSupported: hasLegacy && !!version && cmpVersion(version, G.legacyVersion) >= 0,
-    versionMismatch: hasLegacy && !!version && cmpVersion(version, G.legacyVersion) < 0,
+    isSupported: hasLegacy && (d.rage === true || (!!version && cmpVersion(version, G.legacyVersion) >= 0)),
+    versionMismatch: !d.rage && hasLegacy && !!version && cmpVersion(version, G.legacyVersion) < 0,
     enhancedOnly: !hasLegacy && hasEnh,
   };
 }
@@ -95,7 +95,11 @@ async function detectGta(opts) {
     if (steam) {
       const base = steam.replace(/\//g, '\\');
       const libs = [base, ...parseLibraryFolders(readFile(path.win32.join(base, 'steamapps', 'libraryfolders.vdf')))];
-      for (const lib of libs) cands.push({ dir: path.win32.join(lib, 'steamapps', 'common', 'Grand Theft Auto V'), source: 'steam' });
+      const folders = ['Grand Theft Auto V'];
+      if (o.rage) folders.push('Grand Theft Auto V Legacy', 'Grand Theft Auto V Enhanced');
+      for (const lib of libs) {
+        for (const folder of folders) cands.push({ dir: path.win32.join(lib, 'steamapps', 'common', folder), source: 'steam' });
+      }
     }
     // Epic
     const pd = env.ProgramData || 'C:\\ProgramData';

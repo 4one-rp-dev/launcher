@@ -53,7 +53,7 @@ function createBackend(api, log) {
       level: main ? main.level : null,
       faction: '',
       hours: null,
-      launcherAccess: true,
+      launcherAccess: me.launcherAccess !== false,
     };
   }
 

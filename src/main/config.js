@@ -7,7 +7,13 @@
 // TODO(cdn-url): боевой адрес — предположение. Для разработки: L4_CDN_URL=http://127.0.0.1:8080
 const CDN = (process.env.L4_CDN_URL || 'https://cdn.4onerp.com').replace(/\/+$/, '');
 
+const platform = process.env.L4_PLATFORM || 'ragemp';
+// У ЗБТ отдельная игровая БД. Старый адрес Core оставляем только в профиле разработки.
+const legacyUrl = 'https://188-130-132-47.sslip.io';
+const coreUrl = require('./platforms').coreEndpoint(platform, process.env.L4_CORE_URL, legacyUrl);
+
 module.exports = {
+  platform,
   appName: '4ONE Launcher',
   protocol: 'gta4one',                       // gta4one://auth/callback?code=…&state=… (возврат из браузера после входа)
   mock: process.env.L4_MOCK === '1' || process.argv.includes('--mock'),
@@ -20,10 +26,11 @@ module.exports = {
 
   /**
    * Единый API 4ONE (backend/core-api): OAuth для лаунчера и сайта, профиль и роль из игровой БД.
-   * Адрес API: пока бесплатное имя sslip.io (указывает на VDS игры, сертификат Let's Encrypt), когда появится DNS api.4onerp.com — сменить здесь и выпустить новую версию. Для разработки: L4_CORE_URL=http://127.0.0.1:8787
+   * ЗБТ использует только явно заданный HTTPS-адрес. HTTP на loopback доступен в режиме разработки FloV.
    */
   core: {
-    url: (process.env.L4_CORE_URL || 'https://188-130-132-47.sslip.io').replace(/\/+$/, ''),
+    url: coreUrl,
+    legacyUrl,
     clientId: '4one-launcher',
     redirectUri: 'gta4one://auth/callback',
     timeoutMs: 12000,
@@ -73,5 +80,5 @@ module.exports = {
     discord: 'https://www.4onerp.com/',          // TODO(links): инвайт Discord
   },
   /** Хосты, на которые openExternal разрешён для http(s)-ссылок из данных сервера (новости) */
-  externalHostAllowlist: ['www.4onerp.com', '4onerp.com', 'discord.gg', 'discord.com', 't.me'],
+  externalHostAllowlist: ['rage.mp', 'www.4onerp.com', '4onerp.com', 'discord.gg', 'discord.com', 't.me'],
 };

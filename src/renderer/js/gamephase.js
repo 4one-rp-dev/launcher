@@ -12,6 +12,21 @@ const detail = (p) => `${stage(p.stage) || t('Файлы')}${p.total ? ' · ' + 
 export function phaseView(g, srv, net) {
   const base = { label: t('Играть'), action: 'play', disabled: false, cls: '', status: '', pct: null, busy: false, cancel: false, tone: '' };
   if (!g) return Object.assign(base, { label: t('Загрузка…'), action: 'none', disabled: true, status: t('Проверяем игру…') });
+  if (g.platform === 'ragemp') {
+    const locked = (label, status) => ({ ...base, label, status, action: 'none', disabled: true });
+    if (g.phase === 'init' || g.phase === 'checking') return locked(t('Поиск игры…'), t('Проверяем GTA V и RAGE:MP'));
+    if (g.phase === 'no-rage') return { ...base, label: t('Указать RAGE:MP'), action: 'rage', status: t('Клиент не найден'), tone: 'warn' };
+    if (g.phase === 'launching') return locked(t('Запуск клиента…'), t('Ожидаем RAGE:MP'));
+    if (g.phase === 'connecting') return locked(t('Подключение…'), t('Запрос отправлен в RAGE:MP'));
+    if (g.phase === 'client-open') return locked(t('Клиент открыт'), t('Продолжите в RAGE:MP'));
+    if (['ready', 'error'].includes(g.phase)) {
+      if (srv?.status === 'maintenance') return locked(t('Недоступно'), t('На сервере технические работы'));
+      if (srv?.status === 'offline') return locked(t('Недоступно'), t('Сервер сейчас недоступен'));
+      if (g.phase === 'error') return { ...base, label: t('Повторить'), status: t(g.error.message), tone: 'err' };
+      if (g.conflicts?.length) return { ...base, status: t('В папке игры есть плагины. Проверьте их перед запуском.'), tone: 'warn' };
+      return base;
+    }
+  }
   const p = g.progress;
   switch (g.phase) {
     case 'init': case 'checking':

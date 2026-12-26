@@ -1,5 +1,6 @@
 'use strict';
 const { fail, ok } = require('../core/contract');
+const { production, lite, rageTarget, rageServer } = require('./platforms');
 const config = require('./config');
 
 /** Адрес host:port -> { host, port } */
@@ -33,24 +34,40 @@ async function probeServer(server, deps) {
 /** Серверы, новости, клиент: bootstrap с кэшем и запасным вариантом, если сети нет */
 function createData(deps) {
   const { backend, auth, settings, log } = deps;
+  const rage = (deps.mode || config.platform) !== 'flovmp';
   let cache = null; let at = 0; let live = {}; // live — последний опрос серверов по id
+  // Временный выбор действует до закрытия лаунчера, настройки FloV остаются отдельно.
+  let rageSelection = production.id;
+  const clock = deps.now || Date.now;
   const TTL = 60 * 1000;
 
   async function probeAll(servers) {
+    if (rage) return;
     const probe = deps.probe || probeServer;
     const res = await Promise.all(servers.map((s) => probe(s, deps).catch(() => s)));
     live = {}; for (const s of res) live[s.id] = s;
   }
 
-  function view(d, stale) {
+  function listServers(d) {
+    if (rage) {
+      const now = clock();
+      const list = [rageServer(d.flags?.rageStatus, now)];
+      // После отключения Lite сохраняем выбранную карточку недоступной до смены сервера.
+      if (rageSelection === lite.id || rageTarget(lite.id, now)) list.push(rageServer(d.flags?.rageStatus, now, lite));
+      return list;
+    }
     const base = d.servers && d.servers.length ? d.servers : [Object.assign({ status: 'offline', online: 0, version: '', description: '' }, config.game.fallbackServer)];
-    const servers = base.map((s) => (live[s.id] ? Object.assign({}, s, pick(live[s.id])) : s));
-    let sel = settings.get().selectedServerId;
+    return base.map((s) => (live[s.id] ? Object.assign({}, s, pick(live[s.id])) : s));
+  }
+
+  function view(d, stale) {
+    const servers = listServers(d);
+    let sel = rage ? rageSelection : settings.get().selectedServerId;
     if (!servers.find((s) => s.id === sel)) sel = servers[0].id;
     const flags = d.flags || {};
     if (deps.onLinks) deps.onLinks(flags.links);
     return {
-      servers, news: d.news || [], client: d.client || null, flags, links: deps.linkKeys ? Object.keys(deps.linkKeys()) : null,
+      servers, news: d.news || [], client: rage ? null : d.client || null, flags, links: deps.linkKeys ? Object.keys(deps.linkKeys()) : null,
       notice: d.notice || null, selectedServerId: sel, fetchedAt: at, stale: !!stale,
     };
   }
@@ -72,14 +89,17 @@ function createData(deps) {
       return ok(view(cache, false));
     },
     async selectServer(id) {
-      await settings.set({ selectedServerId: id });
+      if (rage) {
+        if (!rageTarget(id, clock())) return fail('bad_request');
+        rageSelection = id;
+      } else await settings.set({ selectedServerId: id });
       return ok({ selectedServerId: id });
     },
     selected() {
       const v = view(cache || {}, false);
       return v.servers.find((s) => s.id === v.selectedServerId) || null;
     },
-    clientInfo() { return cache && cache.client || null; },
+    clientInfo() { return !rage && cache && cache.client || null; },
   };
 }
 

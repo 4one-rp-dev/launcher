@@ -20,6 +20,7 @@ const LOGIN_MAX = 64; const PASS_MAX = 128;
  * Пароль уходит в main и оттуда только в Core API по https; в интерфейсе и на диске не остаётся.
  */
 export function mount(root) {
+  const rage = S.info?.gamePlatform === 'ragemp';
   const reason = S.auth && S.auth.reason;
   root.innerHTML = `
   <div class="login">
@@ -64,8 +65,13 @@ export function mount(root) {
       inp.focus();
       return;
     }
+    if (rage && S.info.coreConfigured === false && st === 'form') {
+      head.innerHTML = `<h1>${t('Закрытое тестирование')}</h1><p>${t('Вход в аккаунт лаунчера временно недоступен. Для игры понадобится пароль ЗБТ и отдельный игровой аккаунт.')}</p>`;
+      box.innerHTML = `<button class="bt xl wide" data-act="guest">${ic('gamepad')}${t('Играть без входа')}</button>`;
+      return;
+    }
     if (st === 'form' && mode === 'register') return paintRegister();
-    head.innerHTML = `<h1>${t('Вход в аккаунт')}</h1><p>${t('Логин и пароль — те же, что в игре.')}</p>`;
+    head.innerHTML = `<h1>${t('Вход в аккаунт')}</h1><p>${rage ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Логин и пароль — те же, что в игре.')}</p>`;
     if (st === 'wait') {
       box.innerHTML = `<div class="lg-wait" role="status"><div class="pb thick"><i class="ind"></i></div><b>${t('Ждём вход в браузере…')}</b><small>${t('Завершите вход на сайте — лаунчер продолжит сам.')}</small></div>
          <div class="lg-row"><button class="bt g wide" data-act="again">${t('Открыть снова')}</button><button class="bt g wide" data-act="cancel">${t('Отмена')}</button></div>`;
@@ -88,7 +94,7 @@ export function mount(root) {
 
   /** Регистрация игрового аккаунта: те же правила, что в игре; после неё вход выполнен сразу. */
   function paintRegister() {
-    head.innerHTML = `<h1>${t('Регистрация')}</h1><p>${t('Один аккаунт для лаунчера и игры.')}</p>`;
+    head.innerHTML = `<h1>${t('Регистрация')}</h1><p>${rage ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Один аккаунт для лаунчера и игры.')}</p>`;
     box.innerHTML = `<form class="lg-fields reg" id="reg-form" autocomplete="off" novalidate>
         <label class="fld"><span>${t('Логин')}</span><input class="inp" id="rg-login" name="username" autocomplete="username" spellcheck="false" maxlength="24" value="${esc(reg.login)}" aria-describedby="rg-login-h">
           <small class="fld-h" id="rg-login-h">${t('Латиница, цифры и «_», 3–24 символа, первая — буква')}</small></label>
