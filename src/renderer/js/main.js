@@ -26,7 +26,8 @@ const KEYS = ['home', 'news', 'codes', 'account', 'settings'];
 let resOpen = false; try { resOpen = localStorage.getItem('l4.resOpen') === '1'; } catch (_) { resOpen = false; }
 // ресурсы в левой панели: ключ ссылки (config.links / data.links), иконка, подпись
 const RES = () => [['discord', 'discord', 'Discord'], ['site', 'globe', t('Сайт')], ['kb', 'doc', t('Правила')], ['forum', 'chat', t('Форум')], ['donate', 'coin', t('Донат')], ['support', 'mega', t('Поддержка')]];
-const allowed = (r) => r !== 'admin' || canAdmin(S.auth.profile); // вкладка администрирования — только по праву admin.panel
+const staffAccess = (profile) => canAdmin(profile) && (!S.info?.profileOnly || (S.auth.authed && !S.auth.offline && !S.auth.pending && !S.auth.mfa && alvlOf(profile) > 0));
+const allowed = (r) => !(S.info?.profileOnly && ['account', 'codes'].includes(r)) && (r !== 'admin' || staffAccess(S.auth.profile)); // вкладка администрирования — только по праву admin.panel
 /** Внутри лаунчера: вошёл через сайт или играет без входа (гость) */
 export const inside = () => !!(S.auth.authed || S.auth.guest);
 const NEED_LOGIN = new Set(['codes', 'account', 'admin']);
@@ -35,6 +36,7 @@ let cur = null; let curName = '';
 
 /** go('home') | go('account', { tab: 'wallet' }) | go(route, true) — перерисовать принудительно */
 export function go(route, opt) {
+  if (S.info?.profileOnly && ['account', 'codes'].includes(route)) route = 'home';
   if (inside() && !S.auth.authed && NEED_LOGIN.has(route)) { askLogin(route); return; }
   const target = inside() ? (ROUTES[route] && allowed(route) ? route : 'home') : 'login';
   const force = opt === true; const arg = opt && typeof opt === 'object' ? opt : {};
@@ -78,7 +80,8 @@ function syncRail() {
   const login = S.route === 'login';
   rail.hidden = login; if (login) return;
   const p = S.auth.profile; const name = p ? (p.gameName || p.nickname || p.username || '') : '';
-  $('[data-go=admin]', rail).hidden = !canAdmin(p);
+  $('[data-go=admin]', rail).hidden = !staffAccess(p);
+  $('[data-go=codes]', rail).hidden = !!S.info?.profileOnly;
   $$('[data-go], .acct', rail).forEach((b) => {
     const k = b.dataset.go || 'account'; const label = b.classList.contains('acct') ? (name || t('Аккаунт')) : t(ROUTES[k].tip);
     b.dataset.tip = label; b.setAttribute('aria-label', label);
@@ -126,7 +129,7 @@ async function askLogin(route) {
   const v = await modal({
     title: t('Нужен вход'), icon: 'userc',
     body: `<p>${route === 'codes' ? t('Промокоды зачисляются на аккаунт — войдите, чтобы их активировать.') : t('Раздел доступен после входа в аккаунт.')}</p>
-      <p class="mut">${S.info?.gamePlatform === 'ragemp' ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
+      <p class="mut">${S.info?.gamePlatform === 'ragemp' ? t('Используйте логин и пароль основного сервера. Зарегистрироваться можно в игре.') : t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
     buttons: [{ label: t('Позже'), value: 'no', cls: 'g' }, { label: t('Войти через сайт'), value: 'login' }],
   });
   if (v === 'login') { const r = await call('auth:login'); if (!r.ok) toast('err', r.message); }
@@ -135,10 +138,11 @@ async function askLogin(route) {
 /** Профиль: имя, роль в проекте («Игрок» / «Администратор n уровня»), баланс; переходы в аккаунт, администрирование, выход. */
 async function openProfile() {
   if (!S.auth.authed && S.auth.guest) {
+    if (S.info?.profileOnly) return call('auth:guest', false);
     const v = await modal({
       title: t('Вы играете без входа'), icon: 'userc',
       body: `<p>${t('Войдите, чтобы видеть баланс 4Coin, активировать коды и управлять аккаунтом.')}</p>
-        <p class="mut">${S.info?.gamePlatform === 'ragemp' ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
+        <p class="mut">${S.info?.gamePlatform === 'ragemp' ? t('Используйте логин и пароль основного сервера. Зарегистрироваться можно в игре.') : t('Аккаунта ещё нет? Нажмите «Играть» и зарегистрируйтесь в игре, затем войдите здесь с тем же логином и паролем.')}</p>`,
       buttons: [{ label: t('К экрану входа'), value: 'exit', cls: 'g' }, ...(S.info?.coreConfigured === false ? [] : [{ label: t('Войти через сайт'), value: 'login' }])],
     });
     if (v === 'login') { const r = await call('auth:login'); if (!r.ok) toast('err', r.message); }
@@ -148,8 +152,8 @@ async function openProfile() {
   const p = S.auth.profile; if (!p) return;
   const name = p.gameName || p.nickname || p.username || '';
   const buttons = [{ label: t('Выйти'), value: 'logout', cls: 'g' }];
-  if (canAdmin(p)) buttons.push({ label: t('Администрирование'), value: 'admin', cls: 'g' });
-  buttons.push({ label: t('Открыть аккаунт'), value: 'account' });
+  if (staffAccess(p)) buttons.push({ label: t('Администрирование'), value: 'admin', cls: 'g' });
+  if (!S.info?.profileOnly) buttons.push({ label: t('Открыть аккаунт'), value: 'account' });
   const v = await modal({
     title: t('Профиль'), icon: 'userc',
     body: `<div class="pm"><span class="avatar lg">${esc((name || '?').trim().charAt(0).toUpperCase() || '?')}</span>
@@ -182,7 +186,7 @@ export async function loadData(force) {
 subscribe((st, what) => {
   // индикатора «Онлайн» в заголовке больше нет (просьба владельца): о потере связи говорит баннер
   if (['auth', 'data', 'settings', 'lang', 'route'].includes(what)) syncRail();
-  if (what === 'auth' && st.auth.authed && st.route === 'admin' && !canAdmin(st.auth.profile)) go('home', true); // право отозвали, пока вкладка открыта
+  if (what === 'auth' && st.auth.authed && st.route === 'admin' && !staffAccess(st.auth.profile)) go('home', true); // право отозвали, пока вкладка открыта
   if (what === 'settings' || what === 'boot') applyLook(st.settings);
   if (cur && cur.update) cur.update(st, what);
 });
@@ -198,7 +202,19 @@ window.addEventListener('resize', () => { applyScale(S.settings.scale); requestA
 
 on('auth:changed', (a) => {
   const was = inside();
+  const refreshServers = S.info?.gamePlatform === 'ragemp' && was &&
+    (S.auth.authed !== a.authed || S.auth.offline !== a.offline || S.auth.mfa !== a.mfa ||
+     S.auth.pending !== a.pending || alvlOf(S.auth.profile) !== alvlOf(a.profile) ||
+     S.auth.profile?.launcherAccess !== a.profile?.launcherAccess || S.auth.profile?.accountStatus !== a.profile?.accountStatus);
   patch({ auth: a }, 'auth');
+  if (refreshServers) {
+    // Закрываем выбранную карточку сразу, даже если получение каталога займёт время.
+    if (S.data?.servers.some(s => s.id === 'rage-lite')) {
+      const servers = S.data.servers.filter(s => s.id !== 'rage-lite');
+      patch({ data: { ...S.data, servers, selectedServerId: servers[0]?.id } }, 'data');
+    }
+    if (inside() && S.route !== 'login') loadData(false);
+  }
   if (!a.authed && a.guest) {
     if (!was) loadData(true).then(() => go('home', true));
     else if (NEED_LOGIN.has(S.route)) go('home', true);

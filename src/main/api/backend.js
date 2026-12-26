@@ -35,6 +35,7 @@ function createBackend(api, log) {
   function fromCore(me) {
     me = me || {};
     const role = me.role || {};
+    const alvl = Number.isSafeInteger(role.alvl) && role.alvl >= 0 && role.alvl <= 8 ? role.alvl : 0;
     const chars = Array.isArray(me.characters) ? me.characters : [];
     const main = chars.slice().sort((a, b) => (b.level || 0) - (a.level || 0))[0];
     return {
@@ -43,8 +44,8 @@ function createBackend(api, log) {
       email: String(me.email || ''),
       nickname: String(me.login || ''),
       gameName: main ? String(main.name || '') : '',
-      role: role.alvl > 0 ? `Администратор ${role.alvl} уровня` : 'Игрок',
-      roleInfo: { alvl: Number(role.alvl) || 0, title: String(role.title || 'Игрок'), rank: String(role.rank || 'Игрок'), isStaff: !!role.isStaff },
+      role: alvl > 0 ? `Администратор ${alvl} уровня` : 'Игрок',
+      roleInfo: { alvl, title: String(role.title || 'Игрок'), rank: String(role.rank || 'Игрок'), isStaff: !!role.isStaff },
       permissions: Array.isArray(me.permissions) ? me.permissions.map(String) : [],
       accountId: String(me.login || ''),
       accountStatus: ['active', 'banned', 'pending'].includes(me.accountStatus) ? me.accountStatus : 'active',

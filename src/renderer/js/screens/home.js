@@ -65,7 +65,7 @@ export function mount(root, ctx) {
       </div>
       <div class="hero-mid">
         <h1 class="hero-name">${esc(srv.name)}</h1>
-        ${rage ? `<p class="hero-desc">${t('Если открылось меню, выберите Direct Connect, введите адрес и пароль ЗБТ. Игровой аккаунт создаётся в игре.')}</p>` : ''}
+        ${rage ? `<p class="hero-desc">${t('Если открылось меню, выберите Direct Connect, введите адрес и пароль сервера. Игровой аккаунт создаётся в игре.')}</p>` : ''}
         ${srv.description ? `<p class="hero-desc">${esc(srv.description)}</p>` : ''}
       </div>
       <div class="hero-stats">
@@ -104,7 +104,7 @@ export function mount(root, ctx) {
     if (rage && ['ready', 'launching', 'client-open', 'connecting'].includes(g?.phase)) {
       const free = g.client.freeGiB;
       const lite = srv.id === 'rage-lite';
-      text = lite ? t('Загрузка ≈ 162 МБ. На Lite нужен отдельный тестовый аккаунт.')
+      text = lite ? t('ЗБТ с интерьерами и транспортом фракций. Персонажи и прогресс хранятся отдельно.')
         : t('Первая загрузка в RAGE:MP ≈ 20 ГБ. Оставьте 50 ГБ с запасом.');
       if (free != null) text += ' ' + t('На диске клиента свободно {n} ГБ.', { n: free });
       sub.classList.toggle('tone-warn', free != null && free < (lite ? 1 : 50));
@@ -182,7 +182,7 @@ export function mount(root, ctx) {
     const action = await modal({
       title: t('Как подключиться'), icon: 'gamepad',
       body: `<p>RAGE:MP → Direct Connect</p><p><b>IP</b> ${esc(ip)} · <b>${t('Порт')}</b> ${esc(port)}</p>
-        <p>${t('Введите пароль ЗБТ в RAGE:MP. Дождитесь загрузки и войдите или зарегистрируйтесь в игре.')}</p>
+        <p>${t('Введите пароль сервера в RAGE:MP. Дождитесь загрузки и войдите или зарегистрируйтесь в игре.')}</p>
         <p class="mut">${t('Если клиент не открывается, включите ручное подключение в настройках игры.')}</p>`,
       buttons: [{ label: t('Скопировать адрес сервера'), value: 'copy' }, { label: t('Настройки'), value: 'settings', cls: 'g' }],
     });

@@ -11,7 +11,8 @@ function createHttp(opts) {
   const o = opts || {};
   const base = (o.url || config.core.url).replace(/\/+$/, '');
   const timeoutMs = o.timeoutMs || config.core.timeoutMs;
-  const doFetch = o.fetch || globalThis.fetch;
+  const cbt = require('./cbt');
+  const doFetch = o.fetch || (base === cbt.origin ? cbt.requestCbt : globalThis.fetch);
   const log = o.log;
 
   async function request(path, init) {

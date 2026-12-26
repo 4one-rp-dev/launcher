@@ -10,7 +10,9 @@ const CDN = (process.env.L4_CDN_URL || 'https://cdn.4onerp.com').replace(/\/+$/,
 const platform = process.env.L4_PLATFORM || 'ragemp';
 // У ЗБТ отдельная игровая БД. Старый адрес Core оставляем только в профиле разработки.
 const legacyUrl = 'https://188-130-132-47.sslip.io';
-const coreUrl = require('./platforms').coreEndpoint(platform, process.env.L4_CORE_URL, legacyUrl);
+const cbtOrigin = require('./api/cbt').origin;
+const configured = process.env.L4_CORE_URL ?? (platform === 'ragemp' ? cbtOrigin : '');
+const coreUrl = require('./platforms').coreEndpoint(platform, configured, legacyUrl);
 
 module.exports = {
   platform,
@@ -26,10 +28,11 @@ module.exports = {
 
   /**
    * Единый API 4ONE (backend/core-api): OAuth для лаунчера и сайта, профиль и роль из игровой БД.
-   * ЗБТ использует только явно заданный HTTPS-адрес. HTTP на loopback доступен в режиме разработки FloV.
+   * ЗБТ использует HTTPS Core основной базы. HTTP на loopback доступен в режиме разработки FloV.
    */
   core: {
     url: coreUrl,
+    profileOnly: coreUrl === cbtOrigin,
     legacyUrl,
     clientId: '4one-launcher',
     redirectUri: 'gta4one://auth/callback',

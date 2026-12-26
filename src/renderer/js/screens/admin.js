@@ -18,6 +18,33 @@ export function mount(root) {
   function paint() {
     const p = S.auth.profile;
     if (!p) { root.innerHTML = ''; return; }
+    if (S.info?.profileOnly) {
+      if (!S.auth.authed || S.auth.offline || !can(p, 'admin.panel') || alvlOf(p) < 1) { root.innerHTML = ''; return; }
+      root.innerHTML = `
+        <div class="pg in" style="--i:1">
+          <div class="gp spk"><div class="pad prof-h">
+            <span class="avatar lg">${ic('shield')}</span>
+            <div class="ph-t"><h2>${t('Администрирование')}</h2><div class="ph-s"><span class="bdg">${esc(roleLabel(p))}</span></div></div>
+          </div></div>
+          <div class="adm-grid">
+            <div class="gp flat adm-card">
+              <div class="gh"><div class="ico">${ic('shield')}</div><h2>${t('Вход через F3')}</h2></div>
+              <div class="pad"><p>${t('После появления персонажа нажмите F3 и введите команду')}</p>
+                <code>login ${esc(p.username)}</code>
+                <p>${t('В следующем поле введите пароль администратора. При первом входе задайте его отдельно на каждом сервере.')}</p>
+              </div>
+            </div>
+            <div class="gp flat adm-card">
+              <div class="gh"><div class="ico">${ic('users')}</div><h2>${t('Команды в игре')}</h2></div>
+              <div class="pad"><p>${t('Уровень в лаунчере взят с основного сервера. Доступные команды показаны в F3 на выбранном сервере.')}</p>
+                ${alvlOf(p) >= 5 ? `<p>${t('Фракции')}</p><code>afinfo · afinvite · afsetrank</code>` : ''}
+                <p>${t('Завершить смену')}</p><code>alogout</code>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
     root.innerHTML = `
     <div class="pg in" style="--i:1">
       <div class="gp spk"><div class="pad prof-h">

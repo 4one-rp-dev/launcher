@@ -17,7 +17,6 @@ function createOAuthClient(opts) {
   const clientId = o.clientId || config.core.clientId;
   const redirectUri = o.redirectUri || config.core.redirectUri;
   const timeoutMs = o.timeoutMs || config.core.timeoutMs;
-  const doFetch = o.fetch || globalThis.fetch;
   const log = o.log;
 
   /** Новая попытка входа: verifier остаётся в лаунчере, challenge уходит на сайт. */
@@ -33,7 +32,7 @@ function createOAuthClient(opts) {
     return { verifier, state, url: `${base}/oauth/authorize?${q}` };
   }
 
-  const { request } = createHttp({ url: base, timeoutMs, fetch: doFetch, log });
+  const { request } = createHttp({ url: base, timeoutMs, fetch: o.fetch, log });
 
   const form = (obj) => ({ method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: new URLSearchParams(obj).toString() });
   const json = (obj) => ({ method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(obj) });

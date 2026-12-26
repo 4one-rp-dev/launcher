@@ -45,6 +45,7 @@ function createAuth(deps) {
   // гость: играет без входа в лаунчер (аккаунт создаётся в самой игре), коды и аккаунт недоступны
   const guestStore = deps.guestStore || { get: () => false, set: () => {} };
   const st = { authed: false, profile: null, offline: false, reason: '', pending: false, guest: !!guestStore.get() };
+  let profileRequest = 0;
   let tokens = null;     // { access, refresh, expiresAt }
   let pending = null;    // { state, verifier, timer }
   let mfa = null;        // { token, at } — первый шаг входа пройден, ждём код 2FA (токен только в памяти)
@@ -61,6 +62,7 @@ function createAuth(deps) {
     pending = null; st.pending = false;
   }
   function drop(reason) {
+    profileRequest++;
     clearPending(); tokens = null; vault.clear();
     st.authed = false; st.profile = null; st.offline = false; st.reason = reason || ''; emit();
   }
@@ -87,8 +89,10 @@ function createAuth(deps) {
 
   /** Токены получены (любым способом входа): профиль, роль, сохранение сессии. */
   async function complete(t, how) {
+    const request = ++profileRequest;
     tokens = t;
     const me = await oauth.me(tokens.access);
+    if (request !== profileRequest) return fail('invalid_session');
     if (!me.ok) { tokens = null; return me; }
     st.authed = true; st.offline = false; st.reason = ''; st.profile = backend.fromCore(me.data); mfa = null;
     setGuest(false); persist();
@@ -117,8 +121,10 @@ function createAuth(deps) {
     async restore() {
       const v = vault.load();
       if (!v || !v.refresh) return publicState();
+      const request = ++profileRequest;
       tokens = { access: v.access || '', refresh: v.refresh, expiresAt: Number(v.expiresAt) || 0 };
       const r = await loadProfile();
+      if (request !== profileRequest) return publicState();
       if (r.ok) {
         st.authed = true; st.profile = r.data; st.offline = false; st.reason = ''; persist();
         log.info('auth', `сессия восстановлена: ${st.profile.username} (${st.profile.role})`);
@@ -136,13 +142,16 @@ function createAuth(deps) {
 
     /** Повторная проверка (после появления сети и по таймеру): заодно подхватывает смену роли и баланса. */
     async revalidate() {
-      if (!tokens) return publicState();
+      if (!tokens || !st.authed) return publicState();
+      const request = ++profileRequest;
       const r = await loadProfile();
+      if (request !== profileRequest) return { ...publicState(), offline: true };
       if (r.ok) {
         const changed = JSON.stringify(r.data) !== JSON.stringify(st.profile) || st.offline;
         st.authed = true; st.offline = false; st.reason = ''; st.profile = r.data; persist();
         if (changed) emit();
       } else if (FATAL.has(r.code)) drop(r.code);
+      else if (!st.offline) { st.offline = true; emit(); }
       return publicState();
     },
 

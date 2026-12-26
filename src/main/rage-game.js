@@ -3,7 +3,7 @@ const { win32: win } = require('path');
 const { ok, fail } = require('../core/contract');
 const { detectGta, inspectDir } = require('./gta/detect');
 const { EXE } = require('./client/ragemp');
-const { rageTarget } = require('./platforms');
+const { rageTarget, lite, canPlayCbt } = require('./platforms');
 
 // Общий с game.js интерфейс IPC, без зависимости от установщика и статуса FloV.
 function createRageGame(deps) {
@@ -141,6 +141,7 @@ function createRageGame(deps) {
       if (!a.authed && !a.guest) return fail('invalid_session');
       if (a.mfa || a.pending || a.profile?.launcherAccess === false ||
           ['banned', 'pending'].includes(a.profile?.accountStatus)) return fail('launcher_access_denied');
+      if (target?.id === lite.id && !canPlayCbt(a)) return fail('launcher_access_denied');
       const srv = data.selected();
       if (!target || srv?.id !== target.id || srv.address !== target.address ||
           ['maintenance', 'offline'].includes(srv.status)) return fail('server_offline');
@@ -161,6 +162,11 @@ function createRageGame(deps) {
     }
     const proc = await client.processes();
     if (proc.gta || proc.client) return poll(proc);
+    if (target.id === lite.id) {
+      // Проверяем уровень ещё раз после поиска GTA и подтверждения конфликтов.
+      const fresh = await auth.revalidate();
+      if (!canPlayCbt(fresh)) { idle(); return fail(fresh.offline ? 'network_error' : 'launcher_access_denied'); }
+    }
     const blocked = access();
     if (blocked) { idle(); return blocked; }
     publish('launching');

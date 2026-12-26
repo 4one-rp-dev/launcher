@@ -214,7 +214,7 @@ test('Каталог RAGE: недоступность API, старый VDS и l
     const data = createData({ mode: 'ragemp', now: () => lite.expiresAt - 1000, auth: { onFatal() {} }, log, settings: { get: () => ({ selectedServerId: 'main' }) },
       backend: { bootstrap: async () => response }, fetch: async u => calls.push(u), tcpPing: async u => calls.push(u) });
     const result = await data.bootstrap();
-    assert.deepEqual(result.data.servers, [rageServer(), rageServer(null, lite.expiresAt - 1000, lite)]);
+    assert.deepEqual(result.data.servers, [rageServer()]);
     assert.equal(data.selected().address, '212.41.15.17:22005');
     assert.equal(data.selected().resourcePort, 22006);
     assert.equal(data.clientInfo(), null);
@@ -226,10 +226,71 @@ test('Каталог RAGE: недоступность API, старый VDS и l
   }
 });
 
+function staff(level = 1) {
+  const state = () => ({ authed: true, profile: { accountId: 'boss', roleInfo: { alvl: level } } });
+  return { state, revalidate: async () => state() };
+}
+
+test('ЗБТ виден только подтверждённой админской сессии, включая выбор по IPC', async () => {
+  const now = () => lite.expiresAt - 30000;
+  const states = [{ guest: true }, { authed: false }, { offline: true }, { mfa: true }, { pending: true },
+    { profile: { ...staff().state().profile, launcherAccess: false } },
+    { profile: { ...staff().state().profile, accountStatus: 'banned' } },
+    ...[0, -1, null, 0.5, '5', undefined].map(n => ({ profile: { roleInfo: { alvl: n } } }))];
+  let current = staff(8).state();
+  const auth = { state: () => current, revalidate: async () => current };
+  const data = createData({ auth, mode: 'ragemp', now, log,
+    backend: { bootstrap: async () => ({ ok: true, data: { servers: [lite], news: [], profile: staff(8).state().profile } }) } });
+  const ipc = createHandlers({ data });
+  for (const delta of states) {
+    current = staff().state();
+    assert.deepEqual((await data.bootstrap()).data.servers.map(s => s.id), [production.id, lite.id]);
+    assert.ok((await ipc['servers:select'](lite.id)).ok);
+    current = { ...current, ...delta };
+    const b = (await data.bootstrap()).data;
+    assert.deepEqual(b.servers.map(s => s.id), [production.id]);
+    assert.equal(b.selectedServerId, production.id);
+    assert.equal((await ipc['servers:select'](lite.id)).ok, false);
+    const x = fixture({ auth, now, data });
+    assert.equal((await x.ipc['game:play'](lite.id)).ok, false);
+    assert.equal(x.launched.length, 0);
+    current = staff(8).state();
+    assert.equal(data.selected().id, production.id);
+  }
+});
+
+test('ЗБТ перед запуском проверяет /me, отзыв роли и обрыв связи блокируют запуск', async () => {
+  const now = () => lite.expiresAt - 60000;
+  for (const offline of [false, true]) {
+    const w = await signIn(world(), 'boss', 'Boss-pass');
+    const data = createData({ mode: 'ragemp', auth: w.auth, backend: w.backend, now, log });
+    assert.ok((await data.selectServer(lite.id)).ok);
+    if (offline) w.oauth.me = async () => ({ ok: false, code: 'network_error' });
+    else (await w.store.getAccount('boss')).alvl = 0;
+    const x = fixture({ data, auth: w.auth, now });
+    assert.equal((await x.ipc['game:play'](lite.id)).ok, false);
+    assert.equal(x.launched.length, 0);
+    assert.equal(data.selected().id, production.id);
+  }
+});
+
+test('ЗБТ: ответ профиля после выхода не возвращает права', async () => {
+  const w = await signIn(world(), 'boss', 'Boss-pass');
+  let done;
+  w.oauth.me = () => new Promise(resolve => { done = resolve; });
+  const waiting = w.auth.revalidate();
+  await new Promise(setImmediate);
+  await w.auth.logout();
+  done({ ok: true, data: { login: 'boss', role: { alvl: 8 } } });
+  assert.equal((await waiting).authed, false);
+  assert.equal(w.auth.state().profile, null);
+});
+
 test('Lite: выбор через IPC, запуск, ручной режим и завершение теста без перехода на основной', async () => {
   let time = lite.expiresAt - 60000;
   const now = () => time;
-  const data = createData({ mode: 'ragemp', now, log,
+  const auth = staff();
+  const data = createData({ mode: 'ragemp', auth, now, log,
     backend: { bootstrap: async () => ({ ok: true, data: { servers: [], news: [], flags: {
       rageStatus: { address: production.address, observedAt: time, status: 'offline' },
     } } }) } });
@@ -241,7 +302,7 @@ test('Lite: выбор через IPC, запуск, ручной режим и 
   assert.equal(data.selected().status, 'unknown');
   assert.equal(data.selected().resourcePort, 22016);
   const { calls, client } = windows({ now });
-  const x = fixture({ data, now, client: { launch: client.launch } });
+  const x = fixture({ data, now, auth, client: { launch: client.launch } });
   assert.ok((await x.game.play()).ok);
   assert.deepEqual(calls[0][1], ['rage://v/connect?ip=212.41.15.17:22015']);
   const info = await client.locate('');
@@ -261,7 +322,7 @@ test('Lite: выбор через IPC, запуск, ручной режим и 
 test('RAGE не запускается при подмене адреса или смене сервера во время проверки', async () => {
   let srv = rageServer(null, 123, lite);
   const data = { selected: () => srv };
-  const x = fixture({ data, client: { processes: async () => { srv = rageServer(); return {}; } } });
+  const x = fixture({ data, auth: staff(), client: { processes: async () => { srv = rageServer(); return {}; } } });
   assert.equal((await x.game.play()).code, 'server_offline');
   assert.equal(x.launched.length, 0);
   srv = { ...srv, address: '127.0.0.1:22005' };
@@ -385,4 +446,23 @@ test('RAGE: отказ tasklist во время подключения не сб
   assert.equal(x.game.getState().error?.code, 'rage_launch');
   await x.game.play();
   assert.equal(x.launched[1][1], true);
+});
+
+test('Встроенный HTTPS Core обслуживает и OAuth без глобального fetch', async (t) => {
+  const cbt = require('../src/main/api/cbt');
+  const { createOAuthClient } = require('../src/main/api/oauth');
+  const { createBackend } = require('../src/main/api/backend');
+  const calls = [];
+  t.mock.method(cbt, 'requestCbt', async url => {
+    calls.push(url);
+    return { status: 200, ok: true, json: async () => ({ data: { login: 'test', role: { alvl: 5 } } }) };
+  });
+  const profile = await createOAuthClient({ url: cbt.origin }).me('fixture');
+  assert.equal(profile.ok, true);
+  assert.deepEqual(calls, [cbt.origin + '/v1/me']);
+  const backend = createBackend({}, log);
+  assert.equal(backend.fromCore(profile.data).roleInfo.alvl, 5);
+  for (const alvl of [true, '8', 1.1, -1, 9, null]) {
+    assert.equal(backend.fromCore({ role: { alvl } }).roleInfo.alvl, 0);
+  }
 });

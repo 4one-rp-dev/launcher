@@ -66,12 +66,12 @@ export function mount(root) {
       return;
     }
     if (rage && S.info.coreConfigured === false && st === 'form') {
-      head.innerHTML = `<h1>${t('Закрытое тестирование')}</h1><p>${t('Вход в аккаунт лаунчера временно недоступен. Для игры понадобится пароль ЗБТ и отдельный игровой аккаунт.')}</p>`;
+      head.innerHTML = `<h1>${t('Закрытое тестирование')}</h1><p>${t('Вход в аккаунт лаунчера временно недоступен. Для игры понадобится пароль сервера и отдельный игровой аккаунт.')}</p>`;
       box.innerHTML = `<button class="bt xl wide" data-act="guest">${ic('gamepad')}${t('Играть без входа')}</button>`;
       return;
     }
     if (st === 'form' && mode === 'register') return paintRegister();
-    head.innerHTML = `<h1>${t('Вход в аккаунт')}</h1><p>${rage ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Логин и пароль — те же, что в игре.')}</p>`;
+    head.innerHTML = `<h1>${t('Вход в аккаунт')}</h1><p>${rage ? t('Используйте логин и пароль основного сервера. Зарегистрироваться можно в игре.') : t('Логин и пароль — те же, что в игре.')}</p>`;
     if (st === 'wait') {
       box.innerHTML = `<div class="lg-wait" role="status"><div class="pb thick"><i class="ind"></i></div><b>${t('Ждём вход в браузере…')}</b><small>${t('Завершите вход на сайте — лаунчер продолжит сам.')}</small></div>
          <div class="lg-row"><button class="bt g wide" data-act="again">${t('Открыть снова')}</button><button class="bt g wide" data-act="cancel">${t('Отмена')}</button></div>`;
@@ -88,13 +88,19 @@ export function mount(root) {
       <div class="lg-or"><span>${t('или')}</span></div>
       <div class="lg-row"><button class="bt g wide" data-act="site">${ic('globe')}${t('Через сайт')}</button><button class="bt g wide" data-act="guest">${ic('gamepad')}${t('Играть без входа')}</button></div>
       <p class="lg-foot">${t('Нет аккаунта?')} <button class="link" type="button" data-act="to-reg">${t('Зарегистрироваться')}</button></p>`;
+    if (S.info.profileOnly) {
+      for (const action of ['site', 'forgot', 'to-reg']) {
+        const button = box.querySelector('[data-act="' + action + '"]');
+        if (button) (button.closest('p') || button).remove();
+      }
+    }
     $('#pw-form', root).addEventListener('submit', (e) => { e.preventDefault(); submitPassword(); });
     const l = $('#lg-login', root); (l.value ? $('#lg-pass', root) : l).focus();
   }
 
   /** Регистрация игрового аккаунта: те же правила, что в игре; после неё вход выполнен сразу. */
   function paintRegister() {
-    head.innerHTML = `<h1>${t('Регистрация')}</h1><p>${rage ? t('Для ЗБТ нужен отдельный аккаунт в игре.') : t('Один аккаунт для лаунчера и игры.')}</p>`;
+    head.innerHTML = `<h1>${t('Регистрация')}</h1><p>${rage ? t('Используйте логин и пароль основного сервера. Зарегистрироваться можно в игре.') : t('Один аккаунт для лаунчера и игры.')}</p>`;
     box.innerHTML = `<form class="lg-fields reg" id="reg-form" autocomplete="off" novalidate>
         <label class="fld"><span>${t('Логин')}</span><input class="inp" id="rg-login" name="username" autocomplete="username" spellcheck="false" maxlength="24" value="${esc(reg.login)}" aria-describedby="rg-login-h">
           <small class="fld-h" id="rg-login-h">${t('Латиница, цифры и «_», 3–24 символа, первая — буква')}</small></label>

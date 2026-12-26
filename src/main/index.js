@@ -142,7 +142,7 @@ function buildServices(settings, mode) {
   const appSvc = {
     async info() {
       return { version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, platform: process.platform,
-        gamePlatform: mode, coreConfigured: !!config.core.url || config.mock, mock: config.mock, scenario: config.mockScenario, packaged: app.isPackaged, userData, canEncrypt: safeStorage.isEncryptionAvailable() };
+        gamePlatform: mode, profileOnly: config.core.profileOnly && !config.mock, coreConfigured: !!config.core.url || config.mock, mock: config.mock, scenario: config.mockScenario, packaged: app.isPackaged, userData, canEncrypt: safeStorage.isEncryptionAvailable() };
     },
     async openExternal(key) {
       const url = security.resolveExternal(key);
@@ -219,7 +219,7 @@ function buildServices(settings, mode) {
   authRef = auth;
   authHandler = (link) => { auth.handleCallback(link).catch((e) => log.error('auth', e.stack || e)); };
   const runner = createRunner({ shell, log });
-  const data = createData({ mode, backend, auth, settings, log, tcpPing: runner.tcpPing, onLinks: security.setLinks, linkKeys: security.configuredLinks });
+  const data = createData({ mode, backend, auth, bus, settings, log, tcpPing: runner.tcpPing, onLinks: security.setLinks, linkKeys: security.configuredLinks });
   const codes = createCodes({ backend, auth, log });
   const account = createAccount({ backend, auth });
   function floServices() {

@@ -1,6 +1,6 @@
 'use strict';
 const { fail, ok } = require('../core/contract');
-const { production, lite, rageTarget, rageServer } = require('./platforms');
+const { production, lite, canPlayCbt, rageTarget, rageServer } = require('./platforms');
 const config = require('./config');
 
 /** Адрес host:port -> { host, port } */
@@ -38,6 +38,9 @@ function createData(deps) {
   let cache = null; let at = 0; let live = {}; // live — последний опрос серверов по id
   // Временный выбор действует до закрытия лаунчера, настройки FloV остаются отдельно.
   let rageSelection = production.id;
+  if (rage) deps.bus?.on('auth:changed', state => {
+    if (!canPlayCbt(state)) rageSelection = production.id;
+  });
   const clock = deps.now || Date.now;
   const TTL = 60 * 1000;
 
@@ -52,8 +55,11 @@ function createData(deps) {
     if (rage) {
       const now = clock();
       const list = [rageServer(d.flags?.rageStatus, now)];
-      // После отключения Lite сохраняем выбранную карточку недоступной до смены сервера.
-      if (rageSelection === lite.id || rageTarget(lite.id, now)) list.push(rageServer(d.flags?.rageStatus, now, lite));
+      if (!canPlayCbt(auth?.state?.())) rageSelection = production.id;
+      else if (rageSelection === lite.id || rageTarget(lite.id, now)) {
+        // При истечении срока показываем выбранный ЗБТ отключённым, чтобы не запустить другой сервер.
+        list.push(rageServer(d.flags?.rageStatus, now, lite));
+      }
       return list;
     }
     const base = d.servers && d.servers.length ? d.servers : [Object.assign({ status: 'offline', online: 0, version: '', description: '' }, config.game.fallbackServer)];
@@ -84,13 +90,14 @@ function createData(deps) {
       }
       cache = r.data; at = Date.now();
       await probeAll(r.data.servers || []);
-      if (r.data.profile) auth.setProfile(r.data.profile);
+      if (!rage && r.data.profile) auth.setProfile(r.data.profile);
       log.info('data', `bootstrap: серверов ${r.data.servers.length}, новостей ${r.data.news.length}`);
       return ok(view(cache, false));
     },
     async selectServer(id) {
       if (rage) {
         if (!rageTarget(id, clock())) return fail('bad_request');
+        if (id === lite.id && !canPlayCbt(auth?.state?.())) return fail('launcher_access_denied');
         rageSelection = id;
       } else await settings.set({ selectedServerId: id });
       return ok({ selectedServerId: id });

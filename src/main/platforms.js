@@ -2,15 +2,24 @@
 
 // Каталог ЗБТ фиксирован в сборке. Сеть может сообщать статус, но не адрес или параметры запуска.
 const production = Object.freeze({
-  id: 'rage-cbt', platform: 'ragemp', name: '4ONE RP', tag: 'ЗБТ',
+  id: 'rage-cbt', platform: 'ragemp', name: '4ONE RP', tag: 'С DLC',
   address: '212.41.15.17:22005', resourcePort: 22006,
 });
 
 const lite = Object.freeze({
-  id: 'rage-lite', platform: 'ragemp', name: '4ONE Lite', tag: 'Без DLC',
+  id: 'rage-lite', platform: 'ragemp', name: '4ONE ЗБТ', tag: 'Интерьеры',
   address: '212.41.15.17:22015', resourcePort: 22016,
   expiresAt: Date.parse('2026-12-29T17:23:18Z'), // fourone-lite-end.timer
 });
+
+// Только подтверждённый профиль /v1/me. Временная игровая смена F3 прав лаунчера не даёт.
+function canPlayCbt(session) {
+  const profile = session?.profile;
+  const level = profile?.roleInfo?.alvl;
+  return session?.authed === true && !session.guest && !session.offline && !session.pending && !session.mfa &&
+    profile?.launcherAccess !== false && !['banned', 'pending'].includes(profile?.accountStatus) &&
+    Number.isSafeInteger(level) && level > 0 && level <= 8;
+}
 
 function rageTarget(id, now = Date.now()) {
   if (id === production.id) return production;
@@ -70,4 +79,4 @@ function createGame(deps) {
   return require('./game').createGame({ ...deps, ...deps.floServices() });
 }
 
-module.exports = { coreEndpoint, production, lite, rageTarget, choosePlatform, rageServer, createGame };
+module.exports = { canPlayCbt, coreEndpoint, production, lite, rageTarget, choosePlatform, rageServer, createGame };
