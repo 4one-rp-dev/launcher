@@ -65,7 +65,7 @@ export function mount(root, ctx) {
       </div>
       <div class="hero-mid">
         <h1 class="hero-name">${esc(srv.name)}</h1>
-        ${rage ? `<p class="hero-desc">${t('Если открылось меню, выберите Direct Connect, введите адрес и пароль сервера. Игровой аккаунт создаётся в игре.')}</p>` : ''}
+        ${rage ? `<p class="hero-desc">${t('Если RAGE:MP откроет меню, выберите Direct Connect. Нажмите на адрес выше, чтобы скопировать его.')}</p>` : ''}
         ${srv.description ? `<p class="hero-desc">${esc(srv.description)}</p>` : ''}
       </div>
       <div class="hero-stats">
@@ -104,7 +104,7 @@ export function mount(root, ctx) {
     if (rage && ['ready', 'launching', 'client-open', 'connecting'].includes(g?.phase)) {
       const free = g.client.freeGiB;
       const lite = srv.id === 'rage-lite';
-      text = lite ? t('ЗБТ с интерьерами и транспортом фракций. Персонажи и прогресс хранятся отдельно.')
+      text = lite ? t('Закрытый тест. Персонажи и прогресс хранятся отдельно.')
         : t('Первая загрузка в RAGE:MP ≈ 20 ГБ. Оставьте 50 ГБ с запасом.');
       if (free != null) text += ' ' + t('На диске клиента свободно {n} ГБ.', { n: free });
       sub.classList.toggle('tone-warn', free != null && free < (lite ? 1 : 50));

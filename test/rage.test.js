@@ -42,7 +42,7 @@ function windows(overrides = {}) {
 test('Windows: путь из протокола с кириллицей и пробелами, только адрес ЗБТ, без shell', async () => {
   const { calls, client } = windows();
   const info = await client.locate('');
-  assert.deepEqual(info, { exe, direct: true, freeGiB: 30, version: '1.2.3' });
+  assert.deepEqual(info, { exe, freeGiB: 30, version: '1.2.3' });
   assert.equal(await client.launch(info), true);
   assert.deepEqual(calls[0], [exe, ['rage://v/connect?ip=212.41.15.17:22005'],
     { cwd: path.win32.dirname(exe), detached: true, stdio: 'ignore', shell: false }]);
@@ -65,15 +65,16 @@ test('Windows: стандартный каталог без обработчик
     statfs: async () => { throw Error(); } });
   const info = await client.locate('');
   assert.equal(info.freeGiB, null);
-  assert.equal(await client.launch(info), false);
-  assert.deepEqual(calls[0][1], []);
+  assert.equal(await client.launch(info), true);
+  assert.deepEqual(calls[0][1], ['rage://v/connect?ip=212.41.15.17:22005']);
 });
 
 test('Windows: другой обработчик, изменение пути, ошибка spawn', async () => {
   const { client, calls } = windows({ query: async () => '"D:\\Other\\ragemp_v.exe" "%1"' });
   const info = await client.locate(exe);
-  assert.equal(await client.launch(info), false);
-  assert.deepEqual(calls[0][1], []);
+  assert.equal(await client.launch(info), true);
+  assert.deepEqual(calls[0][1], ['rage://v/connect?ip=212.41.15.17:22005']);
+  assert.equal(calls[0][0], exe);
   const broken = windows({ spawn: () => { const child = new EventEmitter(); queueMicrotask(() => child.emit('error', Error())); return child; } });
   await assert.rejects(broken.client.launch(info));
 });
@@ -98,7 +99,7 @@ test('Конфликты: ASI, загрузчик, моды и commandline то�
 function fixture(opts = {}) {
   const x = { t: 123, proc: {}, launched: [], events: [], prefs: { playMinutes: 0, afterStart: 'minimize' } };
   const client = {
-    locate: async () => ({ exe, direct: true }), conflicts: () => [],
+    locate: async () => ({ exe }), conflicts: () => [],
     processes: async () => x.proc, launch: async (...args) => { x.launched.push(args); return true; },
     ...opts.client,
   };
@@ -185,7 +186,7 @@ test('Закрытие клиента до входа и быстрое заве
   await x.game.refresh();
   assert.equal(x.game.getState().error.code, 'rage_launch');
   await x.game.play();
-  assert.equal(x.launched[1][1], true);
+  assert.equal(x.launched[1][1], false);
   x.proc.client = true; x.t += 16000;
   await x.game.refresh();
   x.proc = {}; await x.game.refresh(); x.t += 16000;
@@ -349,7 +350,7 @@ test('OAuth с Core API, ограничения профиля и отсутст
   assert.equal((await x.game.play()).code, 'invalid_session');
   await signIn(w, 'marcus', 'Secret-1');
   assert.ok((await x.game.play()).ok);
-  assert.deepEqual(x.launched[0][0], { exe, direct: true, installed: true });
+  assert.deepEqual(x.launched[0][0], { exe, installed: true });
   for (const profile of [{ launcherAccess: false }, { accountStatus: 'banned' }, { accountStatus: 'pending' }]) {
     w.auth.setProfile(profile);
     assert.equal((await x.game.play()).code, 'launcher_access_denied');
@@ -445,7 +446,7 @@ test('RAGE: отказ tasklist во время подключения не сб
   await x.game.refresh();
   assert.equal(x.game.getState().error?.code, 'rage_launch');
   await x.game.play();
-  assert.equal(x.launched[1][1], true);
+  assert.equal(x.launched[1][1], false);
 });
 
 test('Встроенный HTTPS Core обслуживает и OAuth без глобального fetch', async (t) => {
@@ -465,4 +466,39 @@ test('Встроенный HTTPS Core обслуживает и OAuth без г�
   for (const alvl of [true, '8', 1.1, -1, 9, null]) {
     assert.equal(backend.fromCore({ role: { alvl } }).roleInfo.alvl, 0);
   }
+});
+
+
+test('Lite: нет обработчика rage, первая попытка не удалась, повтор с тем же адресом', async () => {
+  const now = () => lite.expiresAt - 30000;
+  let ok = false;
+  const calls = [];
+  const { client } = windows({
+    hasProtocol: async () => false, now,
+    spawn: (...args) => {
+      calls.push(args);
+      const child = Object.assign(new EventEmitter(), { unref() {} });
+      queueMicrotask(() => ok ? child.emit('spawn') : child.emit('error', Error()));
+      return child;
+    },
+  });
+  const x = fixture({ now, auth: staff(), data: { selected: () => rageServer(null, now(), lite) },
+    client: { locate: () => client.locate(exe, true), launch: client.launch } });
+  assert.equal((await x.game.play(lite.id)).code, 'rage_launch');
+  ok = true;
+  assert.equal((await x.game.play(lite.id)).data.phase, 'connecting');
+  assert.equal(calls.length, 2);
+  for (const [file, args, options] of calls) {
+    assert.equal(file, exe);
+    assert.deepEqual(args, ['rage://v/connect?ip=212.41.15.17:22015']);
+    assert.equal(options.shell, false);
+  }
+});
+
+test('Открытие меню без адреса требует явного ручного режима', async () => {
+  const { client, calls } = windows();
+  const x = fixture({ client: { launch: client.launch } });
+  x.prefs.rageManual = true;
+  assert.equal((await x.game.play(production.id)).data.phase, 'launching');
+  assert.deepEqual(calls[0][1], []);
 });

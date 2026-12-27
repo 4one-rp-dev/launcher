@@ -17,7 +17,6 @@ function createRageGame(deps) {
   let startedAt = null;
   let missingSince = null;
   let owned = false;
-  let retryManual = false;
 
   const getState = () => structuredClone(state);
   function publish(phase, error = null) {
@@ -115,7 +114,6 @@ function createRageGame(deps) {
       owned = false;
       launchedAt = null;
       if (state.phase === 'connecting' || state.phase === 'launching') {
-        retryManual = true;
         return publish('error', fail('rage_launch'));
       }
     }
@@ -171,16 +169,14 @@ function createRageGame(deps) {
     if (blocked) { idle(); return blocked; }
     publish('launching');
     try {
-      const direct = await client.launch(state.client, retryManual || settings.get().rageManual, target.id);
-      retryManual = false;
+      const direct = await client.launch(state.client, settings.get().rageManual === true, target.id);
       launchedAt = now();
       missingSince = null;
       owned = true;
-      log.info('rage', direct ? 'Запрос подключения отправлен' : 'Клиент запущен без аргументов');
+      log.info('rage', direct ? `Запрос подключения отправлен в RAGE:MP для ${target.address}` : 'Ручное подключение');
       watch();
       return publish(direct ? 'connecting' : 'launching');
     } catch (_) {
-      retryManual = true;
       return publish('error', fail('rage_launch'));
     }
   }

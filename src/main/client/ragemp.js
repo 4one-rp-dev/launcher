@@ -79,10 +79,9 @@ function createRageClient(deps = {}) {
 
   async function locate(saved, only = false) {
     if (!windows) return null;
-    const registered = await handler();
     const candidates = [saved];
     if (!only && !valid(saved)) {
-      candidates.push(registered);
+      candidates.push(await handler());
       for (const hive of ['HKCU', 'HKLM']) {
         const value = await query(hive + '\\Software\\Microsoft\\Windows\\CurrentVersion\\App Paths\\' + EXE);
         candidates.push(value.replace(/^"([^"]+)"$/, '$1'));
@@ -99,7 +98,7 @@ function createRageClient(deps = {}) {
       const space = await (deps.statfs || fs.promises.statfs)(win.dirname(exe));
       freeGiB = Math.floor(space.bavail * space.bsize / 2 ** 30);
     } catch (_) { /* диск кэша может отличаться, это только подсказка */ }
-    return { exe, direct: registered.toLowerCase() === exe.toLowerCase(), freeGiB, version: (deps.version || readFileVersion)(exe) || '' };
+    return { exe, freeGiB, version: (deps.version || readFileVersion)(exe) || '' };
   }
 
   async function processes() {
@@ -112,7 +111,8 @@ function createRageClient(deps = {}) {
   }
 
   async function launch(info, manual, id = production.id) {
-    const direct = !manual && info.direct && (await handler()).toLowerCase() === info.exe.toLowerCase();
+    // Реестр нужен только для поиска EXE. Адрес передаём выбранному клиенту напрямую.
+    const direct = manual !== true;
     if (!valid(info.exe)) throw new Error('invalid path');
     const target = rageTarget(id, (deps.now || Date.now)());
     if (!target) throw new Error('invalid server');

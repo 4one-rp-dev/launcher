@@ -7,7 +7,7 @@ const production = Object.freeze({
 });
 
 const lite = Object.freeze({
-  id: 'rage-lite', platform: 'ragemp', name: '4ONE ЗБТ', tag: 'Интерьеры',
+  id: 'rage-lite', platform: 'ragemp', name: '4ONE ЗБТ', tag: 'Lite',
   address: '212.41.15.17:22015', resourcePort: 22016,
   expiresAt: Date.parse('2026-12-29T17:23:18Z'), // fourone-lite-end.timer
 });
