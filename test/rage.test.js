@@ -237,7 +237,7 @@ test('ЗБТ виден только подтверждённой админск
   const states = [{ guest: true }, { authed: false }, { offline: true }, { mfa: true }, { pending: true },
     { profile: { ...staff().state().profile, launcherAccess: false } },
     { profile: { ...staff().state().profile, accountStatus: 'banned' } },
-    ...[0, -1, null, 0.5, '5', undefined].map(n => ({ profile: { roleInfo: { alvl: n } } }))];
+    ...[0, -1, 9, null, true, 0.5, '5', undefined].map(n => ({ profile: { roleInfo: { alvl: n } } }))];
   let current = staff(8).state();
   const auth = { state: () => current, revalidate: async () => current };
   const data = createData({ auth, mode: 'ragemp', now, log,
@@ -288,7 +288,9 @@ test('ЗБТ: ответ профиля после выхода не возвр�
 });
 
 test('Lite: выбор через IPC, запуск, ручной режим и завершение теста без перехода на основной', async () => {
-  let time = lite.expiresAt - 60000;
+  const deadline = Date.parse('2027-01-04T21:00:00Z');
+  assert.equal(lite.expiresAt, deadline);
+  let time = deadline - 1;
   const now = () => time;
   const auth = staff();
   const data = createData({ mode: 'ragemp', auth, now, log,
@@ -310,10 +312,11 @@ test('Lite: выбор через IPC, запуск, ручной режим и 
   await client.launch(info, true, lite.id);
   assert.deepEqual(calls[1][1], []);
   await assert.rejects(client.launch(info, false, 'other'));
-  time = lite.expiresAt;
+  time = deadline;
   assert.equal(data.selected().status, 'offline');
   assert.equal((await fixture({ data, now }).game.play()).code, 'server_offline');
   await assert.rejects(client.launch(info, false, lite.id));
+  await assert.rejects(client.launch(info, true, lite.id));
   assert.equal(calls.length, 2);
   assert.ok((await select(production.id)).ok);
   assert.deepEqual((await data.bootstrap()).data.servers.map(s => s.id), [production.id]);

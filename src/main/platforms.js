@@ -9,7 +9,7 @@ const production = Object.freeze({
 const lite = Object.freeze({
   id: 'rage-lite', platform: 'ragemp', name: '4ONE ЗБТ', tag: 'Lite',
   address: '212.41.15.17:22015', resourcePort: 22016,
-  expiresAt: Date.parse('2026-12-29T17:23:18Z'), // fourone-lite-end.timer
+  expiresAt: Date.parse('2027-01-04T21:00:00Z'), // fourone-lite-end.timer
 });
 
 // Только подтверждённый профиль /v1/me. Временная игровая смена F3 прав лаунчера не даёт.
